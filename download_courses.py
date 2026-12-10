@@ -21,7 +21,12 @@ import ml_learning_path as guide
 
 
 PROGRAMS = dict(ml=guide.ML_DIR, dl=guide.DL_DIR, mit=guide.MIT_DIR, fast=guide.FAST_DIR)
-EXPECTED = dict(ml=151, dl=197, mit=9, fast=26)
+EXPECTED = {
+    "ml": ((42, 63, 46), 68),
+    "dl": ((47, 37, 24, 52, 37), 29),
+    "mit": ((9,), 24),
+    "fast": ((9, 17), 113),
+}
 
 
 @dataclass(frozen=True)
@@ -233,11 +238,16 @@ def verify(root):
         base = root / folder
         sections = [section for section in catalog.sections
                     if section["id"] == key or section["id"].startswith(key + "-")]
-        items = [item for section in sections for week in section["units"] for item in week["items"]]
-        videos = sum(any(link["action"] == "play" for link in item["links"]) for item in items)
+        video_counts = tuple(sum(any(link["action"] == "play" for link in item["links"])
+                                 for week in section["units"] for item in week["items"])
+                             for section in sections)
         notebooks = len(guide.visible_files(base / "exercise", {".ipynb"}))
-        ready = videos >= EXPECTED[key] and notebooks > 0
-        print(f"{key:4} {'ready' if ready else 'partial':7} {videos}/{EXPECTED[key]} offline lectures, {notebooks} notebooks")
+        expected_videos, expected_notebooks = EXPECTED[key]
+        ready = (len(video_counts) == len(expected_videos)
+                 and all(count >= expected for count, expected in zip(video_counts, expected_videos))
+                 and notebooks >= expected_notebooks)
+        print(f"{key:4} {'ready' if ready else 'partial':7} {sum(video_counts)}/{sum(expected_videos)} offline lectures, "
+              f"{notebooks}/{expected_notebooks} notebooks")
         passed &= ready
     return passed
 
