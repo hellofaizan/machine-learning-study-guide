@@ -134,6 +134,7 @@ def unpack(archive, target, public_links=False):
         # Pinned public snapshots use a few aliases. Publish their in-tree targets as
         # ordinary files, leaving broken and cyclic aliases out of the library.
         for out, relative in aliases:
+            out.parent.mkdir(parents=True, exist_ok=True)
             try:
                 original = (out.parent / relative).resolve(strict=True)
             except (FileNotFoundError, RuntimeError):
@@ -145,7 +146,6 @@ def unpack(archive, target, public_links=False):
             if original.is_dir():
                 shutil.copytree(original, out, copy_function=os.link)
             else:
-                out.parent.mkdir(parents=True, exist_ok=True)
                 os.link(original, out)
 
 
