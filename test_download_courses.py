@@ -60,6 +60,15 @@ class ImportTests(unittest.TestCase):
             merge(stage, target)
         self.assertFalse((self.cache / "notes.txt").exists())
 
+    def test_public_aliases_become_regular_in_tree_files(self):
+        alias = zipfile.ZipInfo("book/clean/images")
+        alias.external_attr = (stat.S_IFLNK | 0o777) << 16
+        self.write_zip([("book/images/chart.png", b"picture"), (alias, b"../images")])
+        unpack(self.archive, self.cache, public_links=True)
+        image = self.cache / "book/clean/images/chart.png"
+        self.assertEqual(image.read_bytes(), b"picture")
+        self.assertFalse(image.parent.is_symlink())
+
 
 if __name__ == "__main__":
     unittest.main()

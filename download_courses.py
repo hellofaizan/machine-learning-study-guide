@@ -93,7 +93,7 @@ def archive_path(name):
     return path
 
 
-def unpack(archive, target):
+def unpack(archive, target, public_links=False):
     """Extract regular files into a fresh staging folder before touching the course library."""
     is_zip = zipfile.is_zipfile(archive)
     opener = zipfile.ZipFile if is_zip else tarfile.open
@@ -105,6 +105,7 @@ def unpack(archive, target):
         sizes = [entry.file_size if is_zip else entry.size for entry in members]
         if sum(sizes) > shutil.disk_usage(target).free:
             raise OSError("Insufficient free space for this archive.")
+        aliases = []
         for entry, path in zip(members, paths):
             if ".git" in path.parts:
                 continue
@@ -121,8 +122,26 @@ def unpack(archive, target):
                 out.parent.mkdir(parents=True, exist_ok=True)
                 with closing(source.open(entry) if is_zip else source.extractfile(entry)) as incoming, out.open("xb") as file:
                     shutil.copyfileobj(incoming, file, 1024 * 1024)
+            elif public_links and is_zip and mode == stat.S_IFLNK:
+                aliases.append((out, source.read(entry).decode()))
             else:
                 raise ValueError("Archive contains a symbolic link or special file.")
+        # Pinned public snapshots use a few aliases. Publish their in-tree targets as
+        # ordinary files, leaving broken and cyclic aliases out of the library.
+        for out, relative in aliases:
+            try:
+                original = (out.parent / relative).resolve(strict=True)
+            except (FileNotFoundError, RuntimeError):
+                continue
+            if not original.is_relative_to(target.resolve()):
+                raise ValueError("Public archive contains an out-of-tree link.")
+            if out.is_relative_to(original):
+                continue
+            if original.is_dir():
+                shutil.copytree(original, out, copy_function=os.link)
+            else:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                os.link(original, out)
 
 
 def merge(staged, destination):
@@ -177,7 +196,7 @@ def install_public(pkg, cache):
                         raise ValueError("The URL did not return a PDF.")
                 shutil.copyfile(archive, stage / pkg.marker)
             else:
-                unpack(archive, stage)
+                unpack(archive, stage, public_links=True)
                 stage = top_folder(stage, pkg.marker)
         except (ValueError, OSError, zipfile.BadZipFile, tarfile.TarError):
             archive.unlink(missing_ok=True)
