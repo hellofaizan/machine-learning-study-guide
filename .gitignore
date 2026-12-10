@@ -1,0 +1,9 @@
+# Offline course libraries and personal study files
+/Machine Learning Specialization/
+/Deep Learning Specialization/
+/MIT 6.S191 - Introduction to Deep Learning/
+/fast.ai - Practical Deep Learning for Coders/
+/.course-downloads/
+*.sqlite3*
+__pycache__/
+.pytest_cache/
