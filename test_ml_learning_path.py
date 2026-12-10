@@ -1,5 +1,6 @@
 from collections import Counter
 from contextlib import contextmanager
+from datetime import date
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -18,7 +19,7 @@ from urllib.request import Request, urlopen
 import ml_learning_path as guide
 
 
-CATALOG_ROOT = guide.DEFAULT_ROOT
+CATALOG_ROOT = Path(os.environ.get("ML_STUDY_TEST_LIBRARY", guide.DEFAULT_ROOT))
 HAS_DOWNLOADS = all((CATALOG_ROOT / name).is_dir() for name in
                     (guide.ML_DIR, guide.DL_DIR, guide.MIT_DIR, guide.FAST_DIR))
 
@@ -208,10 +209,10 @@ class HTTPTests(unittest.TestCase):
         self.library.keys["known"] = (str(self.root), "stored-id")
         self.host, self.origin = self.enterContext(local_server(self.library))
 
-    def request(self, route="", method="GET", headers=None):
+    def request(self, route="", method="GET", headers=None, body=None):
         conn = HTTPConnection(self.host, timeout=4)
         try:
-            conn.request(method, "/test/" + route, headers=headers or {})
+            conn.request(method, "/test/" + route, body=body, headers=headers or {})
             response = conn.getresponse()
             return response.status, dict(response.getheaders()), response.read()
         finally:
@@ -328,6 +329,20 @@ class HTTPTests(unittest.TestCase):
                 self.assertEqual(self.request(f"storage/{key}/open", "POST", origin)[0], 200)
                 launch.assert_called_with(folder)
             self.assertEqual(launch.call_count, 4)
+
+    def test_activity_retries_do_not_duplicate_time(self):
+        self.library.course_ids.add("ml-1")
+        headers = {"Origin": self.origin, "Content-Type": "application/json"}
+        payload = dict(session="a" * 32, course="ml-1", day=date.today().isoformat(), reading=65, video=10)
+        self.assertEqual(self.request("activity", "POST", body=json.dumps(payload))[0], 403)
+        self.assertEqual(self.request("activity", "POST", headers, b"{}")[0], 400)
+        for seconds in (65, 92, 65, 92):
+            self.assertEqual(self.request("activity", "POST", headers, json.dumps({**payload, "reading":seconds}))[0], 200)
+        stats = json.loads(self.request("activity")[2])
+        self.assertEqual(stats["byCourse"], {"ml-1":102})
+        self.assertEqual((stats["reading"], stats["video"]), (92, 10))
+        self.assertEqual(stats["days"][-1]["seconds"], 102)
+        self.assertEqual(stats["currentStreak"], 1)
 
     def test_markdown_opens_in_obsidian_by_default(self):
         path = self.root / "class notes.md"
