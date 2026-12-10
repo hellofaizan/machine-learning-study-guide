@@ -9,15 +9,22 @@
 <link rel="stylesheet" href="assets/guide.css">
 </head>
 <body>
+<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="icon-filter" viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 17h10m4 0h2"/><circle cx="11" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></symbol>
+  <symbol id="icon-map" viewBox="0 0 24 24"><path d="M4 5h5a3 3 0 0 1 3 3v12a4 4 0 0 0-3-2H4ZM20 5h-5a3 3 0 0 0-3 3m8-3v13h-5a4 4 0 0 0-3 2"/></symbol>
+  <symbol id="icon-progress" viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-4m5 4V6m5 10V9"/></symbol>
+  <symbol id="icon-server" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="2"/><rect x="4" y="13" width="16" height="6" rx="2"/><path d="M8 8h1m-1 8h1"/></symbol>
+</svg>
 <a href="#content" class="skip">Skip to course content</a>
 <header><div class="header-inner">
   <div class="brand-title"><img src="assets/guide-icon.png" alt="" width="48" height="48">
     <h1>Machine Learning Study Guide</h1>
   </div>
   <div class="guide-nav" role="navigation" aria-label="Guide pages">
-    <a href="#map" data-route>Course map</a>
-    <a href="#progress" data-route>Progress</a>
-    <a href="#server" data-route>Data &amp; server</a>
+    <a href="#map" data-route><svg class="icon" aria-hidden="true"><use href="#icon-map"/></svg>Course map</a>
+    <a href="#progress" data-route><svg class="icon" aria-hidden="true"><use href="#icon-progress"/></svg>Progress</a>
+    <a href="#server" data-route><svg class="icon" aria-hidden="true"><use href="#icon-server"/></svg>Data &amp; server</a>
   </div>
   <div class="header-progress">
     <div class="course-progress">
@@ -26,19 +33,32 @@
     </div>
     <a id="continue" data-route hidden>Continue studying ›</a>
   </div>
+  <form id="global-search" class="searchbar" role="search" aria-label="Search all courses">
+    <label class="search-field">
+      <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
+      <input id="search" type="search" aria-label="Search all courses" placeholder="Search all courses and files" autocomplete="off">
+    </label>
+    <details id="search-filters">
+      <summary><svg class="icon" aria-hidden="true"><use href="#icon-filter"/></svg>Filters<span id="filter-count" hidden></span></summary>
+      <div class="filter-panel">
+        <label>Course<select id="search-course"><option value="">All courses</option></select></label>
+        <label>Subsection<select id="search-unit" disabled><option value="">All subsections</option></select></label>
+        <label>Completion<select id="search-completion">
+          <option value="">Any status</option><option value="done">Completed</option><option value="todo">Incomplete</option>
+        </select></label>
+        <label>Type<select id="search-kind"><option value="">All types</option></select></label>
+        <label>Study path<select id="scope">
+          <option value="">All material</option><option value="path">Recommended path</option><option value="optional">Optional material</option>
+        </select></label>
+        <button id="clear-filters" type="button">Clear filters</button>
+      </div>
+    </details>
+  </form>
 </div></header>
 <div class="layout">
   <nav id="weeks" class="course-list" aria-label="Courses and lessons"></nav>
   <main>
-    <div class="searchbar" role="search">
-      <button class="mobile" type="button" id="toggle" aria-controls="weeks" aria-expanded="false">Weeks</button>
-      <input id="search" type="search" aria-label="Search the guide" placeholder="Search lessons, notebooks, and supporting files">
-      <select id="scope" aria-label="Material to show">
-        <option value="all">All material</option>
-        <option value="path">Recommended path</option>
-        <option value="optional">Optional material</option>
-      </select>
-    </div>
+    <button class="mobile" type="button" id="toggle" aria-controls="weeks" aria-expanded="false">Weeks</button>
     <div id="content" tabindex="-1"><p>Loading courses…</p></div>
   </main>
 </div>

@@ -164,13 +164,16 @@ class Library:
                         entries.append(entry)
                         if not entries_are_folders:
                             entry["visitKey"] = link["visitKey"]
-                            self.exercise_files.append({**entry, "parent": folder_id})
                 crumbs = [{"name": name, "file": base_id}]
                 for parent in reversed(folder.relative_to(base).parents):
                     if not parent.parts:
                         continue
                     parent_path = base / parent
                     crumbs.append({"name": parent_path.name, "file": self.file_ids[root, parent_path.resolve()]})
+                ancestors = list(dict.fromkeys([folder_id, *(crumb["file"] for crumb in crumbs)]))
+                for entry in entries:
+                    if "visitKey" in entry:
+                        self.exercise_files.append({**entry, "parent": folder_id, "ancestors": ancestors})
                 self.exercise_folders[folder_id] = {
                     "title": name if folder == base else folder.name,
                     "entries": entries,

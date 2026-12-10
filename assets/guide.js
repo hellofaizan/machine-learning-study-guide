@@ -7,6 +7,11 @@ const studyPane = content.closest('main');
 const mobileView = matchMedia('(max-width: 650px)');
 const search = byId('search');
 const scope = byId('scope');
+const searchCourse = byId('search-course');
+const searchUnit = byId('search-unit');
+const searchCompletion = byId('search-completion');
+const searchKind = byId('search-kind');
+const filters = [searchCourse, searchUnit, searchCompletion, searchKind, scope];
 const player = byId('player');
 const playerFrame = byId('player-frame');
 const chooser = byId('app-chooser');
@@ -42,6 +47,7 @@ let serverStopped = false;
 let viewGeneration = 0;
 let noticeTimer;
 let chooserRequest;
+let searchTimer;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -375,7 +381,7 @@ function trackCount(list) {
 
 function included(item, section) {
   const optional = section.tier === 'optional' || item.optional;
-  return scope.value === 'all' || (scope.value === 'optional') === optional;
+  return !scope.value || (scope.value === 'optional') === optional;
 }
 
 function updateProgress() {
@@ -435,7 +441,7 @@ function rememberStep(week, item) {
 }
 
 function saveVisiblePosition() {
-  if (studyView && !search.value.trim() && !(mobileView.matches && nav.classList.contains('expanded'))) {
+  if (studyView && !(mobileView.matches && nav.classList.contains('expanded'))) {
     saveStudyPosition();
   }
 }
@@ -469,6 +475,7 @@ function studyRow(item, week) {
         else completed.delete(item.id);
         row.classList.toggle('completed', next);
         updateProgress();
+        if (searchCompletion.value) render();
       } catch (error) {
         check.checked = completed.has(item.id);
         note(error.message, true);
@@ -543,7 +550,7 @@ function renderWeek(week, focusItem) {
   if (section.source) links.push({label:'Official course ↗', action:'external', url:section.source});
   content.append(heading(courseLabel + period + tier, info.title, '', links));
   let currentGroup, previousGroup;
-  const visible = week.items.filter(item => included(item, section) || item.id === focusItem);
+  const visible = week.items;
   for (const item of visible) {
     const group = item.group || 'Study material';
     if (group !== previousGroup) {
@@ -783,13 +790,43 @@ function renderServer() {
   content.append(locations);
 }
 
-async function renderSearch(term, exercisesOnly, generation) {
-  content.append(heading('', exercisesOnly ? 'Search exercise files' : 'Search results'));
-  const words = term.toLowerCase().split(/\s+/);
+function updateSubsections() {
+  const units = sections.get(searchCourse.value)?.units || [];
+  searchUnit.replaceChildren(new Option('All subsections', ''),
+    ...units.map(unit => new Option(unit.title, unit.id)));
+  searchUnit.disabled = !units.length;
+}
+
+function clearSearch() {
+  search.value = '';
+  for (const filter of filters) filter.value = '';
+  updateSubsections();
+}
+
+function matchesStatus(item) {
+  return !searchCompletion.value || (item.id && completed.has(item.id) === (searchCompletion.value === 'done'));
+}
+
+function fileScopes(course, unit) {
+  if (!course) return null;
+  const folders = links => links.filter(link => link.action === 'browse').map(link => link.file);
+  if (unit) return folders(unit.links || []);
+  const byUnit = course.units.flatMap(week => folders(week.links || []));
+  return byUnit.length ? byUnit : folders(course.links);
+}
+
+async function renderSearch(term, generation) {
+  content.append(heading('', 'Search results'));
+  const words = term ? term.toLowerCase().split(/\s+/) : [];
   const matches = value => words.every(word => value.toLowerCase().includes(word));
+  const course = sections.get(searchCourse.value);
+  const unit = unitById.get(searchUnit.value);
+  const type = searchKind.value;
   let studyHits = 0;
-  if (!exercisesOnly) for (const week of units) {
-    const found = week.items.filter(item => included(item, week.section) &&
+  const candidates = unit ? [unit] : course?.units || units;
+  if (type !== 'file') for (const week of candidates) {
+    const found = week.items.filter(item => (!type || item.kind === type) && matchesStatus(item) &&
+      included(item, week.section) &&
       matches([week.section.title, week.title, item.kind, item.title, item.group, item.note].join(' ')));
     if (!found.length) continue;
     const group = topic('');
@@ -798,11 +835,15 @@ async function renderSearch(term, exercisesOnly, generation) {
     content.append(group);
     studyHits += found.length;
   }
-  if (exercisesOnly || scope.value === 'all') {
+  if (!searchCompletion.value && !scope.value && (type === 'file' || (!type && term))) {
     exerciseIndex ||= request('exercises/index').catch(error => { exerciseIndex = undefined; throw error; });
     const index = await exerciseIndex;
     if (generation !== viewGeneration) return;
-    const files = index.filter(entry => matches(entry.program + ' ' + entry.relative));
+    const folders = fileScopes(course, unit);
+    const indexedSteps = new Set(candidates.flatMap(week => week.items.flatMap(item =>
+      item.links.map(link => link.file))));
+    const files = index.filter(entry => (!folders || entry.ancestors.some(id => folders.includes(id)) ||
+      indexedSteps.has(entry.file)) && matches(entry.program + ' ' + entry.relative));
     if (files.length) {
       const group = topic('Exercise files · ' + files.length.toLocaleString());
       group.append(...files.slice(0, 120).map(entry => fileRow(entry, true)));
@@ -836,9 +877,14 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   const page = serverStopped ? 'server' : exercisePage ? 'exercises' :
     ['order','progress','server'].includes(hash) ? hash : 'map';
   const term = search.value.trim();
+  const filterCount = filters.filter(filter => filter.value).length;
+  const count = byId('filter-count');
+  count.textContent = filterCount;
+  count.hidden = !filterCount;
+  const searching = (term || filterCount) && !serverStopped;
   const {week, item} = selectedPath(hash);
   let target = item;
-  studyView = page === 'map' && !term && Boolean(week);
+  studyView = page === 'map' && !searching && Boolean(week);
   if (studyView) {
     if (move || week !== activeWeek || item) activeItem = item;
     if (resume) activeItem = resume.item;
@@ -849,8 +895,8 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   markNavigation(studyView ? week : null, page);
   activity?.sample();
   try {
-    if (page === 'server') renderServer();
-    else if (term) await renderSearch(term, exercisePage, generation);
+    if (searching) await renderSearch(term, generation);
+    else if (page === 'server') renderServer();
     else if (exercisePage) await renderExercises(exercise?.[1], generation);
     else if (page === 'order') renderOrder();
     else if (page === 'progress') await renderProgress(generation);
@@ -959,7 +1005,8 @@ function buildNav(data) {
 function navigate(hash, {preserveMobile = false} = {}) {
   saveVisiblePosition();
   const resume = hash === '#map' && activeWeek ? {item:activeItem, scroll:activeScroll} : undefined;
-  search.value = '';
+  clearSearch();
+  byId('search-filters').open = false;
   if (hash !== location.hash) history.pushState(null, '', hash);
   return render({move:true, preserveMobile, resume});
 }
@@ -975,8 +1022,28 @@ document.addEventListener('click', event => {
 byId('toggle').addEventListener('click', () => {
   byId('toggle').setAttribute('aria-expanded', nav.classList.toggle('expanded'));
 });
-search.addEventListener('input', () => render());
-scope.addEventListener('input', () => render());
+search.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => render({move:true}), 130);
+});
+byId('global-search').addEventListener('submit', event => {
+  event.preventDefault();
+  clearTimeout(searchTimer);
+  byId('search-filters').open = false;
+  render({move:true});
+});
+for (const filter of filters) filter.addEventListener('change', () => {
+  if (filter === searchCourse) updateSubsections();
+  render({move:true});
+});
+byId('clear-filters').addEventListener('click', () => {
+  for (const filter of filters) filter.value = '';
+  updateSubsections();
+  render({move:true});
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') byId('search-filters').open = false;
+});
 studyPane.addEventListener('scroll', schedulePositionSave, {passive:true});
 window.addEventListener('scroll', schedulePositionSave, {passive:true});
 window.addEventListener('pagehide', saveVisiblePosition);
@@ -985,7 +1052,7 @@ document.addEventListener('visibilitychange', () => {
 });
 history.scrollRestoration = 'manual';
 window.addEventListener('hashchange', () => {
-  search.value = '';
+  clearSearch();
   render({move:true});
 });
 
@@ -1003,6 +1070,9 @@ if (location.protocol === 'file:') {
   canSave = Array.isArray(data.completed);
   completed = new Set(data.completed || []);
   buildNav(data);
+  for (const section of sections.values()) searchCourse.append(new Option(section.title, section.id));
+  for (const [kind, [, label]] of Object.entries(kinds)) searchKind.append(new Option(label, kind));
+  searchKind.append(new Option('Supporting file', 'file'));
   videoPositions = data.resume.videos;
   visitedFiles = new Set(data.resume.visited);
   activeWeek = unitById.get(data.resume.week);
