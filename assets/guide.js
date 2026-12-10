@@ -710,9 +710,9 @@ function duration(seconds) {
   return hours ? hours + 'h ' + minutes + 'm' : minutes + ' min';
 }
 
-function activityChart(days) {
+function activityChart(days, metric) {
   const chart = el('ol', undefined, 'activity-chart');
-  const highest = Math.max(60, ...days.map(day => day.seconds));
+  const highest = Math.max(metric === 'seconds' ? 60 : 1, ...days.map(day => day[metric]));
   const dateFormat = new Intl.DateTimeFormat(undefined, {month:'short', day:'numeric'});
   days.forEach((day, index) => {
     const label = dateFormat.format(new Date(day.day + 'T12:00:00'));
@@ -722,8 +722,8 @@ function activityChart(days) {
     const caption = el('span', label, 'activity-date');
     point.title = label + ' · ' + duration(day.seconds) + ' · ' + day.completed + ' completed';
     point.setAttribute('aria-label', point.title);
-    bar.style.setProperty('--value', day.seconds / highest * 100 + '%');
-    bar.toggleAttribute('data-empty', !day.seconds);
+    bar.style.setProperty('--value', day[metric] / highest * 100 + '%');
+    bar.toggleAttribute('data-empty', !day[metric]);
     column.append(bar);
     if (days.length > 7 && index % 5 !== 0 && index !== days.length - 1) caption.classList.add('sr-only');
     point.append(column, caption);
@@ -754,16 +754,22 @@ async function renderProgress(generation) {
     cards.append(card);
   }
   content.append(cards);
-  const timeline = topic('Study time by day');
+  const timeline = topic('Daily activity');
   const chartBody = el('div', undefined, 'chart-body');
+  const controls = el('div', undefined, 'chart-controls');
   const range = el('select');
   range.setAttribute('aria-label', 'Activity chart date range');
   for (const count of [7, 30]) range.append(new Option('Last ' + count + ' days', count));
+  const metric = el('select');
+  metric.setAttribute('aria-label', 'Activity chart metric');
+  metric.append(new Option('Study time', 'seconds'), new Option('Activities completed', 'completed'));
   const plot = el('div');
-  const renderChart = () => plot.replaceChildren(activityChart(stats.days.slice(-Number(range.value))));
+  const renderChart = () => plot.replaceChildren(activityChart(stats.days.slice(-Number(range.value)), metric.value));
   range.addEventListener('change', renderChart);
+  metric.addEventListener('change', renderChart);
   renderChart();
-  chartBody.append(range, plot);
+  controls.append(metric, range);
+  chartBody.append(controls, plot);
   timeline.append(chartBody);
   content.append(timeline);
   const group = topic('Courses');
