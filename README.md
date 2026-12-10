@@ -1,10 +1,26 @@
+<img src="assets/guide-icon.png" alt="" width="72">
+
 # Machine Learning Study Guide
 
-A local study desk for Andrew Ng’s Machine Learning and Deep Learning specializations, fast.ai, and MIT 6.S191. It reads course files from disk and runs on a loopback address. Python 3.11 or newer and a modern browser are enough to run the guide. The downloader uses curl on Linux. VLC and Obsidian are optional desktop integrations.
+Keep lectures, notebooks, quizzes, and notes together on your own machine. The guide remembers the lesson you were on, resumes local video playback, and shows how much you’ve studied over time.
 
-## Run the guide
+![Course map with lesson checkmarks and a course progress meter](docs/screenshots/course-map.png)
 
-From the checkout, with your course folders beside the script:
+[Dark mode and the progress dashboard](docs/screenshots/progress-dark.png) · [Search with course and activity filters](docs/screenshots/search.png)
+
+Screenshots use demo progress.
+
+## Quick start
+
+Download this repository from **Code → Download ZIP**, or clone it with Git. Open a terminal in the project folder. On Linux, this downloads the publicly available MIT and fast.ai materials and adds the guide to your app menu:
+
+```sh
+python3 -B download_courses.py --install-launcher
+```
+
+Open **Machine Learning Study Guide** from the app menu. The guide uses Python 3.11 or newer and your browser. Downloads use curl. VLC and Obsidian are optional desktop integrations.
+
+Already have the course folders next to the script? Run it directly:
 
 ```sh
 python3 -B ml_learning_path.py
@@ -16,7 +32,7 @@ To use a separate library or add the app to the Linux menu:
 python3 -B ml_learning_path.py --root "$HOME/Learn/Plan" --install-launcher
 ```
 
-Open **Machine Learning Study Guide** from the app menu. **Data & server** shows the storage locations and can stop the server. From a terminal, run `python3 -B ml_learning_path.py --root "$HOME/Learn/Plan" --stop`.
+**Data & server** shows the storage locations and can stop the server. From a terminal, run `python3 -B ml_learning_path.py --root "$HOME/Learn/Plan" --stop`.
 
 ## Download and restore materials
 
@@ -36,6 +52,12 @@ For a fully offline library, bring course folders from your existing library or 
 | `dl` | `Deep Learning Specialization` | All five numbered course folders with their `lectures` and `slides`, plus `exercise` |
 | `mit` | `MIT 6.S191 - Introduction to Deep Learning` | `lectures`, `slides`, and `exercise` |
 | `fast` | `fast.ai - Practical Deep Learning for Coders` | `lectures/Part 1`, `lectures/Part 2`, and `exercise` |
+
+Name the archives by their keys, such as `ml.zip` and `dl.tar.gz`, and put them in one folder:
+
+```sh
+python3 -B download_courses.py --archives-dir "$HOME/Downloads/course-archives" --install-launcher
+```
 
 Preserve original filenames and include the data and helper files used by each notebook. Use two-digit lecture prefixes for MIT and fast.ai, such as `01 - Lecture title.mp4`. For the Machine Learning Specialization, the guide uses the exact relative names in [the local catalog](catalog/ml-specialization.json). Deep Learning Specialization week folders use the original `01_`, `02_`, and subsequent prefixes inside each course’s `lectures` folder.
 
@@ -57,9 +79,9 @@ Official sources
 
 ## Using the guide
 
-Search from the header and use **Filters** to combine course, subsection, completion status, material type, and study path. Open a program in the sidebar to reveal course titles and their progress meters. Opening an item marks it visited. The checkbox records completion.
+Click the search icon in the header or press `/`. Use **Filters** to combine course, subsection, completion status, and material type. Open a program in the sidebar to reveal course titles and their progress meters. Opening an item marks it visited. The checkbox records completion. The theme button remembers your light or dark mode choice.
 
-The progress dashboard shows active time, viewing time, streaks, and completed work. It records real elapsed time while the guide is focused. Lesson time stops after two minutes without input and playback counts while video is playing in the guide. Time spent in other apps and study time from older versions are outside these totals.
+The progress dashboard shows active time, viewing time, streaks, and completed work. **Daily activity** supports 7-day, 30-day, and all-time views, including cumulative completions. Lesson time stops after two minutes without input. Playback time counts while a video plays in the focused guide.
 
 ## Development
 

@@ -20,7 +20,9 @@ Plyr is bundled under `assets/plyr` with its license. The app serves only allowl
 
 The combined guide and the original ML guide share `${XDG_STATE_HOME:-~/.local/state}/ml-course-map/progress.sqlite3`. Completion IDs in the original guide are derived from the week ID, item kind, and title. Changing those fields in the JSON changes what an existing checkmark maps to. The guide stores visited files and video positions separately, using identifiers derived from paths relative to each program. Moving the library to another absolute root changes the database namespace.
 
-The browser gets the catalog and stored flags from `GET library`. Search is computed from those indexed activities and `GET exercises/index`. A request for a specific exercise folder uses `GET exercises/<id>`. `GET activity` returns the time and completion aggregates. `POST activity` uses cumulative counters per tab, date, and course, so retrying a request does not double-count time. Save and open actions require the server’s local origin and startup token.
+The browser gets the catalog and stored flags from `GET library`. On launch, an existing server is checked before building a new catalog. A cold launch builds the lesson tree first. The exercise tree indexes once, on the first exercise browse or file search. `GET exercises` lists roots, `GET exercises/index` lists searchable files, and `GET exercises/<id>` lists a folder. The source catalog registers IDs before the deferred index adds exercise files.
+
+`GET activity` returns recent daily activity, older active dates, and per-course totals. `POST activity` uses cumulative counters per tab, date, and course, so retrying a request does not double-count time. `POST theme/<mode>` stores the theme in the guide’s SQLite database. Save and open actions require the server’s local origin and startup token.
 
 ## Verification
 
