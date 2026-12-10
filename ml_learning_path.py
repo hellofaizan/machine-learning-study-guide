@@ -5,7 +5,6 @@ from contextlib import contextmanager, suppress
 import fcntl
 import hashlib
 from http.client import HTTPConnection, HTTPException
-from importlib.util import module_from_spec, spec_from_file_location
 import json
 import mimetypes
 import os
@@ -23,24 +22,16 @@ from urllib.parse import quote, urlsplit
 from urllib.request import urlopen
 import webbrowser
 
+import guide_support as legacy
+
 HERE = Path(__file__).resolve().parent
 APP_ID = "ml-learning-path"
 ML_DIR = "Machine Learning Specialization"
 DL_DIR = "Deep Learning Specialization"
 MIT_DIR = "MIT 6.S191 - Introduction to Deep Learning"
 FAST_DIR = "fast.ai - Practical Deep Learning for Coders"
-DEFAULT_ROOT = HERE.parent if (HERE / "ml_course_map.py").is_file() else HERE
+DEFAULT_ROOT = HERE
 
-
-def load_legacy_guide():
-    source = DEFAULT_ROOT / ML_DIR / "ml_course_map.py"
-    spec = spec_from_file_location("ml_course_map", source)
-    legacy_guide = module_from_spec(spec)
-    spec.loader.exec_module(legacy_guide)
-    return legacy_guide
-
-
-legacy = load_legacy_guide()
 ML_URL = "https://www.deeplearning.ai/specializations/machine-learning"
 DL_URL = "https://www.coursera.org/specializations/deep-learning"
 MIT_URL = "https://introtodeeplearning.com/2026/"
