@@ -55,6 +55,13 @@ FAST_TITLES = (
 )
 FAST_PART1_NOTEBOOKS = {1: (0, 1), 2: (2, 3), 3: (4,), 5: (5, 6), 6: (7,), 8: (8, 9, 10)}
 LAB_TITLES = ("Python and music generation", "Facial detection and debiasing", "Fine-tune an LLM")
+MIT_LECTURES = (
+    ("Introduction to Deep Learning", "II4giR4vOOo"), ("Deep Sequence Modeling", "d02VkQ9MP44"),
+    ("Deep Computer Vision", "pqIcoskUuWs"), ("Deep Generative Modeling", "R8V8CbuxryI"),
+    ("Deep Reinforcement Learning", "1ij3dweHu-0"), ("New Frontiers", "ev7cLSd-ySE"),
+    ("The Three Laws of AI", "XKOpA7iaJvg"), ("AI for Science", "rZACoZD8AG8"),
+    ("Secrets to Massively Parallel Training", "UZZD9d9YqnQ"),
+)
 ML_OPTIONAL_LABS = {
     "Derivatives lab": ("Backpropagation", "C2_W2_Derivatives.ipynb"),
     "Backpropagation lab": ("Backpropagation", "C2_W2_Backprop.ipynb"),
@@ -410,14 +417,20 @@ class Library:
     def build_mit(self, root):
         exercise = root / "exercise"
         units = []
-        for path in visible_files(root / "lectures", VIDEO_SUFFIX):
-            number = int(path.name.split(" ", 1)[0])
-            name = title_for(path.stem)
-            name = re.sub(r"^MIT 6\.S191[：:]\s*", "", name)
+        videos = {path.name.split(" ", 1)[0]: path for path in visible_files(root / "lectures", VIDEO_SUFFIX)}
+        for number, (name, video_id) in enumerate(MIT_LECTURES, 1):
+            path = videos.get(f"{number:02d}")
             pdf = root / "slides" / f"6S191_MIT_DeepLearning_L{number}.pdf"
-            units.append(unit(f"Lecture {number} · {name}", [
-                self.video(root, path, name, optional=number >= 7, links=(self.link(root, pdf, "Slides"),)),
-            ]))
+            slides = self.link(root, pdf, "Slides")
+            if path:
+                name = re.sub(r"^MIT 6\.S191[：:]\s*", "", title_for(path.stem))
+                item = self.video(root, path, name, optional=number >= 7, links=(slides,))
+            else:
+                item = study_item(name, "Video", (
+                    dict(label="Watch online ↗", action="external", url=f"https://www.youtube.com/watch?v={video_id}"),
+                    slides,
+                ), optional=number >= 7)
+            units.append(unit(f"Lecture {number} · {name}", [item]))
             if number in {2, 4, 6}:
                 lab = number // 2
                 units.append(unit(f"Lab {lab} · {LAB_TITLES[lab - 1]}", [
@@ -434,14 +447,26 @@ class Library:
         exercise = root / "exercise"
         for part in (1, 2):
             units = []
-            for path in visible_files(root / "lectures" / f"Part {part}", VIDEO_SUFFIX):
-                prefix = path.name.split(" ", 1)[0]
+            videos = {path.name.split(" ", 1)[0]: path
+                      for path in visible_files(root / "lectures" / f"Part {part}", VIDEO_SUFFIX)}
+            prefixes = [f"{number:02d}" for number in (range(1, 9) if part == 1 else range(9, 26))]
+            if part == 1:
+                prefixes.append("08a")
+            for prefix in prefixes:
+                path = videos.get(prefix)
                 bonus = prefix == "08a"
                 number = int(prefix.rstrip("a"))
                 name = "Data ethics" if bonus else FAST_TITLES[number - 1]
                 slide = exercise / "slides" / f"lesson{number}.pdf"
-                items = [self.video(root, path, name, optional=bonus,
-                                    links=(self.link(root, slide, "Slides"),) if not bonus else ())]
+                links = () if bonus else (self.link(root, slide, "Slides"),)
+                if path:
+                    items = [self.video(root, path, name, optional=bonus, links=links)]
+                else:
+                    lesson = "ethics.html" if bonus else f"lesson{number}.html"
+                    items = [study_item(name, "Video", (
+                        dict(label="Watch online ↗", action="external", url=FAST_URL + "Lessons/" + lesson),
+                        *links,
+                    ), optional=bonus)]
                 if part == 1 and not bonus:
                     for n in FAST_PART1_NOTEBOOKS.get(number, ()):
                         items.extend(self.notebook(root, p, group="Practice notebooks")
@@ -813,8 +838,10 @@ def desktop_quote(path):
     return f'"{escaped}"'
 
 
-def desktop_entry():
+def desktop_entry(root=DEFAULT_ROOT):
     command = f"{desktop_quote(Path(sys.executable))} -B {desktop_quote(Path(__file__).resolve())}"
+    if root != DEFAULT_ROOT:
+        command += f" --root {desktop_quote(root)}"
     return ("[Desktop Entry]\nType=Application\nName=Machine Learning Study Guide\n"
             "Comment=Open your ML and deep learning courses and exercises\n"
             f"Exec={command}\n"
@@ -917,15 +944,15 @@ def main():
     commands.add_argument("--install-launcher", action="store_true", help="Add the app to the desktop menu")
     commands.add_argument("--stop", action="store_true", help="Shut down the running local guide server")
     args = parser.parse_args()
+    root = args.root.expanduser().resolve()
     if args.install_launcher:
         target = desktop_file()
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(desktop_entry(), encoding="utf-8")
+        target.write_text(desktop_entry(root), encoding="utf-8")
         if shutil.which("update-desktop-database"):
             subprocess.run(["update-desktop-database", str(target.parent)], check=False)
         print(target)
         return
-    root = args.root.expanduser().resolve()
     if args.stop:
         try:
             stop(root)

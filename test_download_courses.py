@@ -1,0 +1,65 @@
+from pathlib import Path
+import stat
+from tempfile import TemporaryDirectory
+import unittest
+import zipfile
+
+from download_courses import import_archive, merge, sha256, unpack
+
+
+class ImportTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.cache = self.root / "cache"
+        self.cache.mkdir()
+        self.archive = self.root / "course.zip"
+
+    def write_zip(self, entries):
+        with zipfile.ZipFile(self.archive, "w") as file:
+            for name, data in entries:
+                file.writestr(name, data)
+
+    def test_import_and_retry_preserve_existing_study_files(self):
+        self.write_zip([("bundle/1. machine-learning/lesson.mp4", b"video"),
+                        ("bundle/exercise/lab.ipynb", b"notebook")])
+        import_archive("ml", str(self.archive), sha256(self.archive), self.root, self.cache)
+        target = self.root / "Machine Learning Specialization" / "exercise" / "lab.ipynb"
+        self.assertEqual(target.read_bytes(), b"notebook")
+        target.write_bytes(b"user work")
+        import_archive("ml", str(self.archive), sha256(self.archive), self.root, self.cache)
+        self.assertEqual(target.read_bytes(), b"user work")
+
+    def test_remote_archives_require_a_checksum(self):
+        with self.assertRaisesRegex(ValueError, "Supply --sha256"):
+            import_archive("dl", "https://example.com/export.zip", "", self.root, self.cache)
+
+    def test_archive_checksum_mismatch_leaves_library_untouched(self):
+        self.write_zip([("bundle/1. machine-learning/lesson.mp4", b"video")])
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            import_archive("ml", str(self.archive), "0" * 64, self.root, self.cache)
+        self.assertFalse((self.root / "Machine Learning Specialization").exists())
+
+    def test_reject_traversal_and_special_files(self):
+        self.write_zip([("../escaped", b"file")])
+        with self.assertRaisesRegex(ValueError, "unsafe"):
+            unpack(self.archive, self.cache)
+        link = zipfile.ZipInfo("link")
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        self.write_zip([(link, b"../escape")])
+        with self.assertRaisesRegex(ValueError, "symbolic link"):
+            unpack(self.archive, self.cache)
+        self.assertFalse((self.root / "escaped").exists())
+
+    def test_merge_preserves_existing_folders_and_rejects_symlink_targets(self):
+        stage = self.root / "stage"
+        stage.mkdir()
+        (stage / "notes.txt").write_text("course")
+        target = self.root / "target"
+        target.symlink_to(self.cache, target_is_directory=True)
+        with self.assertRaisesRegex(OSError, "symbolic link"):
+            merge(stage, target)
+        self.assertFalse((self.cache / "notes.txt").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
