@@ -6,12 +6,15 @@ const content = byId('content');
 const studyPane = content.closest('main');
 const mobileView = matchMedia('(max-width: 650px)');
 const search = byId('search');
-const scope = byId('scope');
+const searchForm = byId('global-search');
+const searchToggle = byId('search-toggle');
+const themeToggle = byId('theme-toggle');
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
 const searchCourse = byId('search-course');
 const searchUnit = byId('search-unit');
 const searchCompletion = byId('search-completion');
 const searchKind = byId('search-kind');
-const filters = [searchCourse, searchUnit, searchCompletion, searchKind, scope];
+const filters = [searchCourse, searchUnit, searchCompletion, searchKind];
 const player = byId('player');
 const playerFrame = byId('player-frame');
 const chooser = byId('app-chooser');
@@ -29,8 +32,8 @@ const courseBlocks = new Map();
 const programBlocks = new Map();
 const lastWeekByCourse = new Map();
 const studySteps = new Map();
-let exerciseRoots = [];
 let storage = {};
+let theme = 'system';
 let activeWeek;
 let activeItem;
 let activeScroll;
@@ -78,6 +81,21 @@ function button(label, action, className) {
   node.type = 'button';
   node.addEventListener('click', action);
   return node;
+}
+
+function showSearch(open, focus = true) {
+  searchForm.hidden = !open;
+  searchToggle.setAttribute('aria-expanded', String(open));
+  if (!open) byId('search-filters').open = false;
+  if (focus) (open ? search : searchToggle).focus({preventScroll:true});
+}
+
+function applyTheme(preference = theme) {
+  theme = preference;
+  const dark = theme === 'dark' || (theme === 'system' && systemDark.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  themeToggle.setAttribute('aria-pressed', String(dark));
+  themeToggle.querySelector('use').setAttribute('href', dark ? '#icon-sun' : '#icon-moon');
 }
 
 function note(message, error = false) {
@@ -411,25 +429,7 @@ function trackCount(list) {
   return list.filter(step => step.item.id && completed.has(step.item.id)).length;
 }
 
-function included(item, section) {
-  const optional = section.tier === 'optional' || item.optional;
-  return !scope.value || (scope.value === 'optional') === optional;
-}
-
 function updateProgress() {
-  const path = [...studySteps.values()].filter(({week, item}) => week.section.tier !== 'optional' && !item.optional);
-  const done = trackCount(path);
-  const progress = byId('course-progress');
-  progress.hidden = !canSave;
-  progress.max = path.length || 1;
-  progress.value = done;
-  const percent = path.length ? Math.round(100 * done / path.length) : 0;
-  byId('progress-count').textContent = canSave ?
-    done + ' / ' + path.length + ' completed · ' + percent + '%' : 'Progress unavailable · reload to retry';
-  const next = path.find(step => !completed.has(step.item.id));
-  const continuation = byId('continue');
-  continuation.hidden = !next;
-  if (next) continuation.href = '#' + next.week.id + '/' + next.item.id;
   for (const [id, block] of courseBlocks) {
     const section = sections.get(id);
     const done = trackCount(section.steps);
@@ -567,7 +567,7 @@ function selectedPath(hash) {
   if (week) return {week, item:studySteps.get(item)?.week === week ? item : undefined};
   if (studySteps.has(id)) return {week:studySteps.get(id).week, item:id};
   const section = sections.get(id);
-  if (section) return {week:section.units[0]};
+  if (section) return {week:lastWeekByCourse.get(id) || section.units[0]};
   return {week:activeWeek || units[0]};
 }
 
@@ -647,6 +647,8 @@ async function renderExercises(id, generation) {
   if (!id) {
     content.append(heading('', 'Exercise library', 'Browse the local notebooks, quizzes, lab code, model files, and datasets for each program.'));
     const group = topic('Exercise folders');
+    const exerciseRoots = await request('exercises');
+    if (generation !== viewGeneration) return;
     for (const program of exerciseRoots) {
       const row = el('div', undefined, 'row');
       const label = el('div');
@@ -673,35 +675,6 @@ async function renderExercises(id, generation) {
   content.append(group);
 }
 
-function renderOrder() {
-  content.append(heading('', 'Recommended study order',
-    'Use the exercises as you go. The optional courses fit around the main path.'));
-  const main = topic('Recommended path');
-  const list = el('ol', undefined, 'path-list');
-  const stages = [
-    ['ml-1', 'Andrew Ng’s Machine Learning Specialization', 'Supervised Learning → Advanced Learning Algorithms → Unsupervised Learning, Recommenders, and Reinforcement Learning.'],
-    ['project', 'Build one small ML project', 'Train a baseline and inspect its errors on held-out data.'],
-    ['dl-1', 'Andrew Ng’s Deep Learning Specialization', 'Neural Networks → Improving Deep Neural Networks → Structuring ML Projects → CNNs → Sequence Models.'],
-    ['fast-1', 'fast.ai Part 1', 'Recommended hands-on PyTorch practice after the foundations.'],
-  ];
-  for (const [id, title, description] of stages) if (sections.has(id)) {
-    const row = el('li');
-    row.append(anchor(title, '#' + id), el('p', description, 'file-source'));
-    list.append(row);
-  }
-  main.append(list);
-  content.append(main);
-  const optional = topic('Optional courses');
-  for (const section of sections.values()) if (section.tier === 'optional') {
-    const row = el('div', undefined, 'row');
-    const label = el('div');
-    label.append(anchor(section.title, '#' + section.id), el('p', section.description, 'file-source'));
-    row.append(label);
-    optional.append(row);
-  }
-  content.append(optional);
-}
-
 function duration(seconds) {
   if (!seconds) return '0 min';
   if (seconds < 60) return '<1 min';
@@ -714,30 +687,54 @@ function dayCount(days) {
   return days + (days === 1 ? ' day' : ' days');
 }
 
-function activityChart(days, metric) {
+function activityChart(days, metric, monthly) {
   const chart = el('ol', undefined, 'activity-chart');
   const highest = Math.max(metric === 'seconds' ? 60 : 1, ...days.map(day => day[metric]));
-  const dateFormat = new Intl.DateTimeFormat(undefined, {month:'short', day:'numeric'});
+  const dateFormat = new Intl.DateTimeFormat(undefined, monthly ?
+    {month:'short', year:'2-digit'} : {month:'short', day:'numeric'});
   days.forEach((day, index) => {
     const label = dateFormat.format(new Date(day.day + 'T12:00:00'));
     const point = el('li');
     const column = el('span', undefined, 'activity-column');
     const bar = el('span', undefined, 'activity-bar');
     const caption = el('span', label, 'activity-date');
-    point.title = label + ' · ' + duration(day.seconds) + ' · ' + day.completed + ' completed';
+    point.title = label + ' · ' + duration(day.seconds) + ' · ' + day.completed + ' completed' +
+      (metric === 'cumulative' ? ' · ' + day.cumulative + ' total' : '');
     point.setAttribute('aria-label', point.title);
     bar.style.setProperty('--value', day[metric] / highest * 100 + '%');
     bar.toggleAttribute('data-empty', !day[metric]);
     column.append(bar);
-    if (days.length > 7 && index % 5 !== 0 && index !== days.length - 1) caption.classList.add('sr-only');
+    if (days.length > 7 && index % Math.ceil(days.length / 7) !== 0 && index !== days.length - 1) {
+      caption.classList.add('sr-only');
+    }
     point.append(column, caption);
     chart.append(point);
   });
   return chart;
 }
 
+function progressSeries(stats) {
+  const data = [...stats.history, ...stats.days];
+  const dated = data.reduce((sum, day) => sum + day.completed, 0);
+  let cumulative = Math.max(0, completed.size - dated);
+  return data.map(day => ({...day, cumulative:cumulative += day.completed}));
+}
+
+function monthlyActivity(days) {
+  const months = new Map();
+  for (const day of days) {
+    const key = day.day.slice(0, 7) + '-01';
+    const month = months.get(key) || {day:key, seconds:0, completed:0, cumulative:0};
+    month.seconds += day.seconds;
+    month.completed += day.completed;
+    month.cumulative = day.cumulative;
+    months.set(key, month);
+  }
+  return [...months.values()];
+}
+
 async function renderProgress(generation) {
-  content.append(heading('', 'Progress', 'Study time is recorded while the guide is in focus. It starts accumulating with this update.'));
+  content.append(heading('', 'Progress', 'Study time is recorded while the guide is in focus.'));
   activity?.sample();
   await activity?.upload();
   const stats = await request('activity');
@@ -763,12 +760,19 @@ async function renderProgress(generation) {
   const controls = el('div', undefined, 'chart-controls');
   const range = el('select');
   range.setAttribute('aria-label', 'Activity chart date range');
-  for (const count of [7, 30]) range.append(new Option('Last ' + count + ' days', count));
+  range.append(new Option('Last 7 days', '7'), new Option('Last 30 days', '30'), new Option('All time', 'all'));
   const metric = el('select');
   metric.setAttribute('aria-label', 'Activity chart metric');
-  metric.append(new Option('Study time', 'seconds'), new Option('Activities completed', 'completed'));
+  metric.append(new Option('Study time', 'seconds'), new Option('Activities completed', 'completed'),
+    new Option('All progress', 'cumulative'));
   const plot = el('div');
-  const renderChart = () => plot.replaceChildren(activityChart(stats.days.slice(-Number(range.value)), metric.value));
+  const series = progressSeries(stats);
+  const renderChart = () => {
+    const all = range.value === 'all';
+    const monthly = all && stats.history.length > 0;
+    const days = monthly ? monthlyActivity(series) : all ? series : series.slice(-Number(range.value));
+    plot.replaceChildren(activityChart(days, metric.value, monthly));
+  };
   range.addEventListener('change', renderChart);
   metric.addEventListener('change', renderChart);
   renderChart();
@@ -779,14 +783,18 @@ async function renderProgress(generation) {
   const group = topic('Courses');
   for (const section of sections.values()) {
     const steps = section.steps;
-    const row = el('div', undefined, 'row');
+    const week = lastWeekByCourse.get(section.id) || section.units[0];
+    const row = week ? anchor('', '#' + week.id) : el('div');
+    row.className = 'row progress-course-link';
     const count = trackCount(steps);
     const completion = el('progress', undefined, 'course-completion');
     completion.max = steps.length || 1;
     completion.value = count;
     completion.setAttribute('aria-label', section.title + ' progress');
     const lead = el('div', undefined, 'course-stat');
-    lead.append(anchor(section.title, '#' + section.id), completion);
+    const title = el('span', section.title, 'title');
+    if (section.tier === 'optional') title.append(el('span', 'Optional', 'tag'));
+    lead.append(title, completion);
     row.append(lead, el('span', count + '/' + steps.length + ' complete · ' + duration(stats.byCourse[section.id] || 0), 'file-source'));
     group.append(row);
   }
@@ -850,7 +858,7 @@ function clearSearch() {
 function refreshSearch() {
   const backToLesson = !search.value.trim() && filters.every(filter => !filter.value) && activeWeek &&
     selectedPath(location.hash.slice(1)).week === activeWeek &&
-    !['#progress', '#server', '#order', '#exercises'].includes(location.hash) &&
+    !['#progress', '#server', '#exercises'].includes(location.hash) &&
     !location.hash.startsWith('#exercise/');
   const resume = backToLesson ? {item:activeItem, scroll:activeScroll} : undefined;
   render({move:true, resume});
@@ -879,7 +887,6 @@ async function renderSearch(term, generation) {
   const candidates = unit ? [unit] : course?.units || units;
   if (type !== 'file') for (const week of candidates) {
     const found = week.items.filter(item => (!type || item.kind === type) && matchesStatus(item) &&
-      included(item, week.section) &&
       matches([week.section.title, week.title, item.kind, item.title, item.group, item.note].join(' ')));
     if (!found.length) continue;
     const group = topic('');
@@ -888,7 +895,7 @@ async function renderSearch(term, generation) {
     content.append(group);
     studyHits += found.length;
   }
-  if (!searchCompletion.value && !scope.value && (type === 'file' || (!type && term))) {
+  if (!searchCompletion.value && (type === 'file' || (!type && term))) {
     exerciseIndex ||= request('exercises/index').catch(error => { exerciseIndex = undefined; throw error; });
     const index = await exerciseIndex;
     if (generation !== viewGeneration) return;
@@ -928,7 +935,7 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   const exercise = hash.match(/^exercise\/(\d+)$/);
   const exercisePage = Boolean(exercise || hash === 'exercises');
   const page = serverStopped ? 'server' : exercisePage ? 'exercises' :
-    ['order','progress','server'].includes(hash) ? hash : 'map';
+    ['progress','server'].includes(hash) ? hash : 'map';
   const term = search.value.trim();
   const filterCount = filters.filter(filter => filter.value).length;
   const count = byId('filter-count');
@@ -951,7 +958,6 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
     if (searching) await renderSearch(term, generation);
     else if (page === 'server') renderServer();
     else if (exercisePage) await renderExercises(exercise?.[1], generation);
-    else if (page === 'order') renderOrder();
     else if (page === 'progress') await renderProgress(generation);
     else if (week) renderWeek(week, target);
   } catch (error) {
@@ -1059,12 +1065,13 @@ function navigate(hash, {preserveMobile = false} = {}) {
   saveVisiblePosition();
   const resume = hash === '#map' && activeWeek ? {item:activeItem, scroll:activeScroll} : undefined;
   clearSearch();
-  byId('search-filters').open = false;
+  showSearch(false, false);
   if (hash !== location.hash) history.pushState(null, '', hash);
   return render({move:true, preserveMobile, resume});
 }
 
 document.addEventListener('click', event => {
+  if (!searchForm.hidden && !event.target.closest('#global-search, #search-toggle')) showSearch(false, false);
   const link = event.target.closest('a[data-route]');
   if (!link || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
@@ -1072,6 +1079,14 @@ document.addEventListener('click', event => {
   byId('toggle').setAttribute('aria-expanded', 'false');
   navigate(link.hash);
 });
+searchToggle.addEventListener('click', () => showSearch(searchForm.hidden));
+themeToggle.addEventListener('click', () => {
+  const preference = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(preference);
+  if (canSave) request('theme/' + preference, {method:'POST', keepalive:true}).catch(error => note(error.message, true));
+});
+systemDark.addEventListener('change', () => applyTheme());
+applyTheme();
 byId('toggle').addEventListener('click', () => {
   byId('toggle').setAttribute('aria-expanded', nav.classList.toggle('expanded'));
 });
@@ -1095,7 +1110,15 @@ byId('clear-filters').addEventListener('click', () => {
   refreshSearch();
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') byId('search-filters').open = false;
+  if (event.key === 'Escape' && !searchForm.hidden) {
+    if (byId('search-filters').open) byId('search-filters').open = false;
+    else showSearch(false);
+  }
+  if (event.key === '/' && !player.open && !chooser.open &&
+      !event.target.closest('input, select, textarea, [contenteditable]') && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+    showSearch(true);
+  }
 });
 studyPane.addEventListener('scroll', schedulePositionSave, {passive:true});
 window.addEventListener('scroll', schedulePositionSave, {passive:true});
@@ -1112,16 +1135,15 @@ window.addEventListener('hashchange', () => {
 if (location.protocol === 'file:') {
   content.replaceChildren(heading('', 'Open from the app menu',
     'Launch Machine Learning Study Guide from your app menu to load your courses and saved progress.'));
-  byId('course-progress').hidden = true;
   search.closest('.searchbar').hidden = true;
   document.querySelector('.guide-nav').hidden = true;
   document.querySelector('.layout').classList.add('static-file');
   nav.hidden = true;
 } else request('library').then(async data => {
-  exerciseRoots = data.exercises;
   storage = data.storage;
   canSave = Array.isArray(data.completed);
   completed = new Set(data.completed || []);
+  applyTheme(data.resume.theme);
   buildNav(data);
   for (const section of sections.values()) searchCourse.append(new Option(section.title, section.id));
   for (const [kind, [, label]] of Object.entries(kinds)) searchKind.append(new Option(label, kind));
