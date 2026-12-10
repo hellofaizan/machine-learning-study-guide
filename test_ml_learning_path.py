@@ -80,7 +80,7 @@ class CatalogTests(unittest.TestCase):
         video_key = next(link["resumeKey"] for link in item["links"] if link["action"] == "play")
         with TemporaryDirectory() as state, patch.dict(os.environ, XDG_STATE_HOME=state):
             self.assertEqual(self.library.resume_state(),
-                             {"week": None, "item": None, "scroll": None, "videos": {}, "visited": []})
+                             {"week": None, "item": None, "scroll": None, "theme": "system", "videos": {}, "visited": []})
             previous_id = next(iter(self.library.legacy_visit_keys))
             with guide.legacy.progress_store() as db:
                 db.execute("INSERT INTO recent_visits VALUES (?, ?)", (str(CATALOG_ROOT / guide.ML_DIR), previous_id))
@@ -97,7 +97,7 @@ class CatalogTests(unittest.TestCase):
             self.library.remember("visited/" + video_key, "1")
             restarted = guide.Library(CATALOG_ROOT)
             self.assertEqual(restarted.resume_state(),
-                             {"week": week, "item": step, "scroll": 419, "videos": {video_key: 37}, "visited": [video_key]})
+                             {"week": week, "item": step, "scroll": 419, "theme": "system", "videos": {video_key: 37}, "visited": [video_key]})
             restarted.remember(video_key, "0")
             self.assertEqual(restarted.resume_state()["videos"][video_key], 0)
             with self.assertRaises(KeyError):
@@ -271,7 +271,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request("position/dl-1/w2/other/412", "POST", root)[0], 404)
         self.assertEqual(self.request("position/dl-1/w2/known/412", "POST", root)[0], 200)
         self.assertEqual(json.loads(self.request("library")[2])["resume"],
-                         {"week": "dl-1/w2", "item": "known", "scroll": 412, "videos": {key: 32}, "visited": [key]})
+                         {"week": "dl-1/w2", "item": "known", "scroll": 412, "theme": "system", "videos": {key: 32}, "visited": [key]})
 
     def test_vlc_is_an_explicit_native_video_action(self):
         with patch.object(guide, "launch_vlc", return_value="VLC requested") as vlc:
@@ -383,6 +383,26 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(self.request(f"open/{self.video}/with/other", "POST", {"Origin": self.origin})[0], 422)
             launch.assert_called_once()
 
+    def test_theme_saves_and_is_visible_on_later_requests(self):
+        self.assertEqual(self.request("theme/dark", "POST")[0], 403)
+        self.assertEqual(self.request("theme/unknown", "POST", {"Origin": self.origin})[0], 404)
+        self.assertEqual(self.request("theme/dark", "POST", {"Origin": self.origin})[0], 200)
+        resume = json.loads(self.request("library")[2])["resume"]
+        self.assertEqual(resume["theme"], "dark")
+
+    def test_exercise_index_can_be_deferred_without_changing_registered_ids(self):
+        exercise = self.root / guide.MIT_DIR / "exercise"
+        exercise.mkdir(parents=True)
+        notebook = exercise / "notes.ipynb"
+        notebook.write_text("{}")
+        library = guide.Library(self.root, defer_exercises=True)
+        original = list(library.files)
+        self.assertEqual(library.exercise_files, [])
+        library.ensure_exercises()
+        library.ensure_exercises()
+        self.assertEqual(library.files[:len(original)], original)
+        self.assertEqual([library.path(entry["file"]) for entry in library.exercise_files], [notebook])
+
 
 class DesktopTests(unittest.TestCase):
     def test_desktop_format_and_install_path(self):
@@ -410,9 +430,11 @@ class DesktopTests(unittest.TestCase):
                 (appdir / f"{key}.url").write_text(origin + "/test/")
                 with (appdir / f"{key}.lock").open("a") as lock:
                     guide.fcntl.flock(lock, guide.fcntl.LOCK_EX)
-                    with patch.object(guide.webbrowser, "open") as open_browser, patch.object(guide, "serve") as serve:
-                        guide.launch(library, b"Unused")
+                    with patch.object(guide.webbrowser, "open") as open_browser, patch.object(guide, "serve") as serve, \
+                            patch.object(guide, "Library") as build:
+                        guide.launch(library.root, b"Unused")
                 serve.assert_not_called()
+                build.assert_not_called()
                 open_browser.assert_called_once_with(origin + "/test/", new=2, autoraise=True)
 
     def test_terminal_stop_shuts_down_and_preserves_progress(self):

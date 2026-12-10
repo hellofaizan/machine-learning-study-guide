@@ -74,5 +74,7 @@ def dashboard(library, today=None):
     for offset in reversed(range(30)):
         day = (today - timedelta(days=offset)).isoformat()
         days.append(dict(day=day, seconds=time_by_day[day], completed=completed_by_day[day]))
+    history = [dict(day=day, seconds=time_by_day[day], completed=completed_by_day[day])
+               for day in active_days if day < days[0]["day"]]
     return dict(reading=reading, video=video, days=days, byCourse=dict(time_by_course),
-                currentStreak=current, longestStreak=longest, activeDays=len(active_days))
+                history=history, currentStreak=current, longestStreak=longest, activeDays=len(active_days))

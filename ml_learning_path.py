@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from threading import Lock, Thread
 from time import sleep
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urlsplit
@@ -122,7 +123,7 @@ def resume_store():
 
 
 class Library:
-    def __init__(self, root):
+    def __init__(self, root, *, defer_exercises=False):
         self.root = root.resolve()
         self.files = []
         self.file_ids = {}
@@ -138,10 +139,20 @@ class Library:
         self.exercise_roots = []
         self.exercise_folders = {}
         self.exercise_files = []
+        self._exercise_lock = Lock()
+        self._exercises_ready = False
         self.build()
-        self.index_exercises()
+        if not defer_exercises:
+            self.ensure_exercises()
+
+    def ensure_exercises(self):
+        with self._exercise_lock:
+            if not self._exercises_ready:
+                self.index_exercises()
+                self._exercises_ready = True
 
     def index_exercises(self):
+        roots, folders, indexed_files = [], {}, []
         for name in (ML_DIR, DL_DIR, MIT_DIR, FAST_DIR):
             root = self.root / name
             base = root / "exercise"
@@ -150,7 +161,7 @@ class Library:
             if not base.resolve().is_relative_to(root.resolve()):
                 continue
             base_id = self.link(root, base, "Exercises", "browse")["file"]
-            first_file = len(self.exercise_files)
+            first_file = len(indexed_files)
             for directory, subdirectories, files in os.walk(base):
                 folder = Path(directory)
                 folder_id = self.link(root, folder, "Exercises", "browse")["file"]
@@ -180,13 +191,14 @@ class Library:
                 ancestors = list(dict.fromkeys([folder_id, *(crumb["file"] for crumb in crumbs)]))
                 for entry in entries:
                     if "visitKey" in entry:
-                        self.exercise_files.append({**entry, "parent": folder_id, "ancestors": ancestors})
-                self.exercise_folders[folder_id] = {
+                        indexed_files.append({**entry, "parent": folder_id, "ancestors": ancestors})
+                folders[folder_id] = {
                     "title": name if folder == base else folder.name,
                     "entries": entries,
                     "crumbs": crumbs,
                 }
-            self.exercise_roots.append(dict(name=name, file=base_id, count=len(self.exercise_files) - first_file))
+            roots.append(dict(name=name, file=base_id, count=len(indexed_files) - first_file))
+        self.exercise_roots, self.exercise_folders, self.exercise_files = roots, folders, indexed_files
 
     def link(self, root, path, label, action="view"):
         if path is None:
@@ -517,6 +529,7 @@ class Library:
             "week": last_week if last_week in self.weeks else None,
             "item": item,
             "scroll": scroll,
+            "theme": entries.get("theme", "system"),
             "videos": {key: int(value) for key, value in entries.items()
                        if key in self.video_keys and value.isdecimal()},
             "visited": sorted(visited & self.visit_keys),
@@ -534,6 +547,9 @@ class Library:
     def remember(self, key, value):
         if key == "week":
             if not self.study_position(value)[0]:
+                raise KeyError(value)
+        elif key == "theme":
+            if value not in {"light", "dark", "system"}:
                 raise KeyError(value)
         elif key.startswith("visited/"):
             if key.removeprefix("visited/") not in self.visit_keys:
@@ -702,7 +718,7 @@ def handler_for(library, page, token, host):
                     completed = library.completed()
                     resume = library.resume_state()
                 except (OSError, sqlite3.Error):
-                    completed, resume = None, {"week": None, "item": None, "scroll": None, "videos": {}, "visited": []}
+                    completed, resume = None, {"week": None, "item": None, "scroll": None, "theme": "system", "videos": {}, "visited": []}
                 return self.send_json(200, {"sections": library.sections, "completed": completed,
                                             "exercises": library.exercise_roots, "resume": resume,
                                             "storage": storage_locations(library.root)})
@@ -711,11 +727,16 @@ def handler_for(library, page, token, host):
                     return self.send_json(200, dashboard(library))
                 except (OSError, sqlite3.Error):
                     return self.send_json(500, {"message": "Could not read local study activity."})
+            if route in {"exercises", "exercises/index"} and self.command != "HEAD":
+                library.ensure_exercises()
+            if route == "exercises":
+                return self.send_json(200, library.exercise_roots)
             if route == "exercises/index":
                 return self.send_json(200, library.exercise_files)
             match = re.fullmatch(r"exercises/(\d{1,6})", route or "")
             if match:
                 try:
+                    library.ensure_exercises()
                     folder = library.exercise_folders[int(match[1])]
                     if not library.path(int(match[1])).is_dir():
                         return self.send_error(404)
@@ -771,11 +792,14 @@ def handler_for(library, page, token, host):
                     self.server.shutdown()
                 return
             week = re.fullmatch(r"position/([a-z0-9-]+/w\d{1,3}(?:/[a-z0-9-]{1,100}/(?:\d{1,6}|-))?)", route)
+            theme = re.fullmatch(r"theme/(light|dark|system)", route)
             playback = re.fullmatch(r"playback/([a-f0-9]{24})/(\d{1,5})", route)
             visited = re.fullmatch(r"(visited/[a-f0-9]{24})", route)
-            if week or playback or visited:
+            if week or theme or playback or visited:
                 if week:
                     key, value = "week", week[1]
+                elif theme:
+                    key, value = "theme", theme[1]
                 elif playback:
                     key, value = playback[1], playback[2]
                 else:
@@ -860,7 +884,7 @@ def serve(library, page, no_browser, state_file):
         print(url, flush=True)
         state_file.write_text(url, encoding="utf-8")
         if not no_browser:
-            webbrowser.open(url, new=2, autoraise=True)
+            Thread(target=webbrowser.open, args=(url,), kwargs={"new": 2, "autoraise": True}, daemon=True).start()
         with suppress(KeyboardInterrupt):
             server.serve_forever()
 
@@ -872,8 +896,8 @@ def local_address(url_file):
     return url
 
 
-def launch(library, page, no_browser=False):
-    lock_file, url_file = runtime_files(library.root)
+def launch(root, page, no_browser=False):
+    lock_file, url_file = runtime_files(root)
     lock_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with lock_file.open("a") as lock:
         try:
@@ -894,6 +918,9 @@ def launch(library, page, no_browser=False):
         else:
             url_file.unlink(missing_ok=True)
             try:
+                library = Library(root, defer_exercises=True)
+                if not library.sections:
+                    raise ValueError(f"No course folders found at {root}. Use --root to point to your course library.")
                 serve(library, page, no_browser, url_file)
             finally:
                 url_file.unlink(missing_ok=True)
@@ -959,11 +986,11 @@ def main():
         except OSError as error:
             parser.exit(1, str(error) + "\n")
         return
-    library = Library(root)
-    if not library.sections:
-        parser.error(f"No course folders found at {library.root}. Use --root to point to your Learn folder.")
     page = HERE.joinpath("ml_learning_path.html").read_bytes()
-    launch(library, page, args.no_browser)
+    try:
+        launch(root, page, args.no_browser)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
 
 
 if __name__ == "__main__":
