@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 import zipfile
 
-from download_courses import import_archive, merge, sha256, unpack
+from download_courses import archives_in, import_archive, merge, sha256, unpack
 
 
 class ImportTests(unittest.TestCase):
@@ -68,6 +68,15 @@ class ImportTests(unittest.TestCase):
         image = self.cache / "book/clean/images/chart.png"
         self.assertEqual(image.read_bytes(), b"picture")
         self.assertFalse(image.parent.is_symlink())
+
+    def test_find_named_archives_and_choose_explicit_override(self):
+        (self.root / "ml.zip").touch()
+        (self.root / "dl.tar.gz").touch()
+        self.assertEqual(set(archives_in(self.root)), {"ml", "dl"})
+        (self.root / "ml.tgz").touch()
+        with self.assertRaisesRegex(ValueError, "Multiple archives"):
+            archives_in(self.root)
+        self.assertEqual(archives_in(self.root, {"ml"}), {"dl": str(self.root / "dl.tar.gz")})
 
 
 if __name__ == "__main__":

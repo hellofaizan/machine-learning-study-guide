@@ -12,6 +12,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -27,6 +28,7 @@ EXPECTED = {
     "mit": ((9,), 24),
     "fast": ((9, 17), 113),
 }
+ARCHIVE_SUFFIXES = (".zip", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".tar")
 
 
 @dataclass(frozen=True)
@@ -232,7 +234,7 @@ def import_archive(key, source, checksum, root, cache):
 
 
 def verify(root):
-    catalog = guide.Library(root)
+    catalog = guide.Library(root, defer_exercises=True)
     passed = True
     for key, folder in PROGRAMS.items():
         base = root / folder
@@ -262,6 +264,21 @@ def assignments(values, parser):
     return result
 
 
+def archives_in(directory, explicit=()):
+    found = {}
+    for key in PROGRAMS:
+        if key in explicit:
+            continue
+        matches = [path for suffix in ARCHIVE_SUFFIXES if (path := directory / (key + suffix)).is_file()]
+        if len(matches) > 1:
+            raise ValueError(f"Multiple archives match {key!r} in {directory}. Use --archive {key}=FILE to choose one.")
+        if matches:
+            found[key] = str(matches[0])
+    if not found and not explicit:
+        raise ValueError(f"No course archives named ml, dl, mit, or fast found in {directory}.")
+    return found
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=guide.DEFAULT_ROOT, help="Course library directory")
@@ -269,8 +286,15 @@ def main():
     parser.add_argument("--sha256", action="append", default=[], metavar="KEY=SHA256")
     parser.add_argument("--skip-public", action="store_true", help="Only import the supplied archives")
     parser.add_argument("--verify", action="store_true", help="Report local coverage without downloading")
+    parser.add_argument("--archives-dir", type=Path, help="Import archives named ml, dl, mit, or fast from this folder")
+    parser.add_argument("--install-launcher", action="store_true", help="Add the downloaded library to the Linux app menu")
     args = parser.parse_args()
     sources = assignments(args.archive, parser)
+    if args.archives_dir:
+        try:
+            sources = {**archives_in(args.archives_dir.expanduser(), sources), **sources}
+        except ValueError as error:
+            parser.error(str(error))
     hashes = assignments(args.sha256, parser)
     if hashes.keys() - sources.keys() or any(not re.fullmatch("[a-fA-F0-9]{64}", value) for value in hashes.values()):
         parser.error("Each SHA-256 must contain 64 hexadecimal digits and match an archive key.")
@@ -303,6 +327,10 @@ def main():
                         print(f"{pkg.name}: {error}", flush=True)
                         failed = True
     verify(root)
+    if args.install_launcher and not failed:
+        subprocess.run([sys.executable, "-B", str(guide.HERE / "ml_learning_path.py"),
+                        "--root", str(root), "--install-launcher"], check=True)
+        print("Open Machine Learning Study Guide from your app menu.")
     return int(failed)
 
 
