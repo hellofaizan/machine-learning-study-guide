@@ -831,9 +831,19 @@ function updateSubsections() {
 }
 
 function clearSearch() {
+  clearTimeout(searchTimer);
   search.value = '';
   for (const filter of filters) filter.value = '';
   updateSubsections();
+}
+
+function refreshSearch() {
+  const backToLesson = !search.value.trim() && filters.every(filter => !filter.value) && activeWeek &&
+    selectedPath(location.hash.slice(1)).week === activeWeek &&
+    !['#progress', '#server', '#order', '#exercises'].includes(location.hash) &&
+    !location.hash.startsWith('#exercise/');
+  const resume = backToLesson ? {item:activeItem, scroll:activeScroll} : undefined;
+  render({move:true, resume});
 }
 
 function matchesStatus(item) {
@@ -1057,22 +1067,22 @@ byId('toggle').addEventListener('click', () => {
 });
 search.addEventListener('input', () => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => render({move:true}), 130);
+  searchTimer = setTimeout(refreshSearch, 130);
 });
 byId('global-search').addEventListener('submit', event => {
   event.preventDefault();
   clearTimeout(searchTimer);
   byId('search-filters').open = false;
-  render({move:true});
+  refreshSearch();
 });
 for (const filter of filters) filter.addEventListener('change', () => {
   if (filter === searchCourse) updateSubsections();
-  render({move:true});
+  refreshSearch();
 });
 byId('clear-filters').addEventListener('click', () => {
   for (const filter of filters) filter.value = '';
   updateSubsections();
-  render({move:true});
+  refreshSearch();
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') byId('search-filters').open = false;
