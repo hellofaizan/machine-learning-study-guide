@@ -710,6 +710,10 @@ function duration(seconds) {
   return hours ? hours + 'h ' + minutes + 'm' : minutes + ' min';
 }
 
+function dayCount(days) {
+  return days + (days === 1 ? ' day' : ' days');
+}
+
 function activityChart(days, metric) {
   const chart = el('ol', undefined, 'activity-chart');
   const highest = Math.max(metric === 'seconds' ? 60 : 1, ...days.map(day => day[metric]));
@@ -746,7 +750,7 @@ async function renderProgress(generation) {
   for (const [label, value, detail] of [
     ['Active study time', duration(total), duration(stats.video) + ' video · ' + duration(stats.reading) + ' in lessons'],
     ['Last 7 days', duration(weekTotal), checked + ' activities marked complete'],
-    ['Current streak', stats.currentStreak + (stats.currentStreak === 1 ? ' day' : ' days'), 'Longest · ' + stats.longestStreak + ' days'],
+    ['Current streak', dayCount(stats.currentStreak), 'Longest · ' + dayCount(stats.longestStreak)],
     ['Active days', stats.activeDays.toLocaleString(), 'Days studied or checked off work'],
   ]) {
     const card = el('div', undefined, 'stat-card');
