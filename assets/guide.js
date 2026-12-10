@@ -1,0 +1,946 @@
+'use strict';
+
+const byId = id => document.getElementById(id);
+const nav = byId('weeks');
+const content = byId('content');
+const studyPane = content.closest('main');
+const mobileView = matchMedia('(max-width: 650px)');
+const search = byId('search');
+const scope = byId('scope');
+const player = byId('player');
+const playerFrame = byId('player-frame');
+const chooser = byId('app-chooser');
+const kinds = {Video:['▶','Lecture'], Notebook:['◇','Lab'], Quiz:['?','Quiz'],
+  Assignment:['✎','Assignment'], Reference:['≡','Reading'], Slides:['≡','Slides'],
+  'Online lab':['↗','Online lab'], Project:['✎','Project']};
+const programTitles = {ml:'Machine Learning Specialization', project:'Project checkpoint',
+  dl:'Deep Learning Specialization', fast:'fast.ai', mit:'MIT 6.S191'};
+const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const units = [];
+const unitById = new Map();
+const sections = new Map();
+const courseBlocks = new Map();
+const programBlocks = new Map();
+const lastWeekByCourse = new Map();
+const studySteps = new Map();
+let exerciseRoots = [];
+let storage = {};
+let activeWeek;
+let activeItem;
+let activeScroll;
+let lastSavedPosition;
+let positionTimer;
+let studyView = false;
+let videoPositions = {};
+let visitedFiles = new Set();
+let watching;
+let exerciseIndex;
+let completed = new Set();
+let canSave = false;
+let serverStopped = false;
+let viewGeneration = 0;
+let noticeTimer;
+let chooserRequest;
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function anchor(label, href, local = true) {
+  const link = el('a', label);
+  link.href = href;
+  if (local) link.dataset.route = '';
+  else {
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  }
+  return link;
+}
+
+function weekLabel(week) {
+  const match = /^(Week|Lecture|Lab|Lesson) (\d+) · (.+)$/.exec(week.title);
+  return match ? {type: match[1], number:match[2], title:match[3]} : {title:week.title};
+}
+
+function button(label, action, className) {
+  const node = el('button', label, className);
+  node.type = 'button';
+  node.addEventListener('click', action);
+  return node;
+}
+
+function note(message, error = false) {
+  clearTimeout(noticeTimer);
+  const status = byId('status');
+  status.classList.toggle('error', error);
+  status.textContent = message;
+  noticeTimer = setTimeout(() => { status.textContent = ''; }, 5500);
+}
+
+async function request(path, options = {}) {
+  if (serverStopped) throw new Error('The guide server is stopped. Open Machine Learning Study Guide from the app menu.');
+  const response = await fetch(path, options);
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.message || 'The local guide could not complete this request.');
+  return payload;
+}
+
+async function openLocal(path) {
+  try {
+    const data = await request(path, {method:'POST'});
+    note(data.message);
+    return true;
+  } catch (error) {
+    note(error.message, true);
+    return false;
+  }
+}
+
+async function copyPath(file, terminal) {
+  try {
+    const data = await request('path/' + file);
+    const text = terminal ? data.shell : data.path;
+    try {
+      await navigator.clipboard.writeText(text);
+      note(terminal ? 'Terminal-ready path copied.' : 'File path copied.');
+    } catch {
+      window.prompt('Copy this file path', text);
+    }
+  } catch (error) {
+    note(error.message, true);
+  }
+}
+
+async function chooseApp(file, visitKey) {
+  chooserRequest?.abort();
+  const controller = new AbortController();
+  chooserRequest = controller;
+  const list = byId('chooser-apps');
+  const error = byId('chooser-error');
+  byId('chooser-file').textContent = '';
+  error.textContent = '';
+  list.textContent = 'Finding installed apps…';
+  chooser.showModal();
+  try {
+    const data = await request('apps/' + file, {signal: controller.signal});
+    if (controller.signal.aborted) return;
+    byId('chooser-file').textContent = data.name;
+    list.replaceChildren();
+    const other = el('details', undefined, 'other-apps');
+    other.append(el('summary', 'Other installed apps'));
+    for (const app of data.apps) {
+      const element = button(app.name, async () => {
+        try {
+          const result = await request('open/' + file + '/with/' + app.key, {method:'POST'});
+          recordVisit(visitKey);
+          if (controller.signal.aborted) return;
+          chooser.close();
+          note(result.message);
+        } catch (failure) {
+          if (!controller.signal.aborted) error.textContent = failure.message;
+        }
+      }, 'app-choice');
+      if (app.detail) {
+        element.append(el('span', app.detail));
+        list.append(element);
+      } else {
+        other.append(element);
+      }
+    }
+    if (other.children.length > 1) list.append(other);
+    if (!data.apps.length) list.textContent = 'No file-opening apps were found.';
+  } catch (failure) {
+    if (!controller.signal.aborted) {
+      list.replaceChildren();
+      error.textContent = failure.message;
+    }
+  }
+}
+
+chooser.addEventListener('close', () => chooserRequest?.abort());
+
+function saveVideo(session, force = false) {
+  const {media, key} = session;
+  if (!key || !session.restored || media.readyState === 0) return;
+  const seconds = media.ended || media.duration - media.currentTime < 3 ? 0 : Math.floor(media.currentTime);
+  if (seconds === session.saved || (!force && Math.abs(seconds - session.saved) < 8)) return;
+  session.saved = seconds;
+  videoPositions[key] = seconds;
+  request('playback/' + key + '/' + seconds, {method:'POST', keepalive:true}).catch(() => {});
+}
+
+function play(link, title) {
+  const media = el('video');
+  media.id = 'video';
+  media.controls = true;
+  media.playsInline = true;
+  media.preload = 'metadata';
+  const abort = new AbortController();
+  const options = {signal:abort.signal};
+  const saved = videoPositions[link.resumeKey] || 0;
+  const session = {media, key:link.resumeKey, visitKey:link.visitKey, file:link.file,
+                   saved, restored:false, abort, controls:null};
+  watching = session;
+
+  const playerContext = byId('player-context');
+  byId('playing').textContent = title;
+  playerContext.hidden = true;
+  if (link.captions !== undefined) {
+    const track = el('track');
+    track.kind = 'captions';
+    track.src = 'captions/' + link.captions;
+    track.srclang = 'en';
+    track.label = 'English';
+    media.append(track);
+  }
+  media.addEventListener('loadedmetadata', () => {
+    if (saved > 0 && saved < media.duration - 3) {
+      media.currentTime = saved;
+      playerContext.textContent = 'Resumed at ' + new Date(saved * 1000).toISOString().slice(11, 19);
+      playerContext.hidden = false;
+    }
+    session.restored = true;
+  }, {...options, once:true});
+  media.addEventListener('timeupdate', () => saveVideo(session), options);
+  for (const event of ['pause', 'seeked', 'ended']) {
+    media.addEventListener(event, () => saveVideo(session, true), options);
+  }
+  media.addEventListener('error', () => {
+    playerContext.textContent = 'This video could not play in the guide. Open it in VLC.';
+    playerContext.hidden = false;
+  }, options);
+  playerFrame.replaceChildren(media);
+  media.src = 'file/' + link.file;
+  player.showModal();
+  recordVisit(link.activityKey || link.visitKey);
+  if (window.Plyr) {
+    try {
+      session.controls = new window.Plyr(media, {
+        title, iconUrl:'assets/plyr/plyr.svg', blankVideo:'assets/plyr/blank.mp4',
+        controls:['play-large','play','progress','current-time','duration','mute','volume','captions','settings','pip','fullscreen'],
+        settings:['captions','speed','loop'], speed:{selected:1, options:speeds},
+        captions:{active:false, language:'en', update:true}, tooltips:{controls:true, seek:true},
+        keyboard:{focused:false, global:false}, invertTime:false, storage:{enabled:false},
+      });
+    } catch {
+      media.controls = true;
+    }
+  }
+  media.play().catch(() => {});
+}
+
+byId('player-vlc').addEventListener('click', async () => {
+  if (!watching) return;
+  const session = watching;
+  session.media.pause();
+  if (await openLocal('open/' + session.file + '/vlc')) recordVisit(session.visitKey);
+});
+
+player.addEventListener('keydown', event => {
+  if (!watching || event.altKey || event.ctrlKey || event.metaKey ||
+      event.target.closest('input, select, textarea, [contenteditable]')) return;
+  const {media, controls} = watching;
+  const key = event.key.toLowerCase();
+  if (key === 'k' || (key === ' ' && !event.target.closest('button, a'))) {
+    if (media.paused) media.play().catch(() => {});
+    else media.pause();
+  } else if (['j','l','arrowleft','arrowright'].includes(key) && Number.isFinite(media.duration)) {
+    const jump = key === 'j' || key === 'arrowleft' ? -10 : 10;
+    media.currentTime = Math.max(0, Math.min(media.currentTime + jump, media.duration));
+  } else if (/^[0-9]$/.test(key) && Number.isFinite(media.duration)) {
+    media.currentTime = media.duration * Number(key) / 10;
+  } else if (key === 'm') {
+    media.muted = !media.muted;
+  } else if (key === 'arrowup' || key === 'arrowdown') {
+    media.volume = Math.max(0, Math.min(1, media.volume + (key === 'arrowup' ? .1 : -.1)));
+  } else if (key === 'c' && media.textTracks.length) {
+    if (controls) controls.toggleCaptions();
+    else {
+      const track = media.textTracks[0];
+      track.mode = track.mode === 'showing' ? 'hidden' : 'showing';
+    }
+  } else if (key === 'f') {
+    if (controls) controls.fullscreen.toggle();
+    else if (document.fullscreenElement) document.exitFullscreen()?.catch(() => {});
+    else media.requestFullscreen?.().catch(() => {});
+  } else if (key === '<' || key === '>') {
+    const speed = key === '>' ? speeds.find(n => n > media.playbackRate) : [...speeds].reverse().find(n => n < media.playbackRate);
+    if (speed !== undefined) {
+      if (controls) controls.speed = speed;
+      else media.playbackRate = speed;
+    }
+  } else return;
+  event.preventDefault();
+});
+
+window.addEventListener('pagehide', () => {
+  if (watching) saveVideo(watching, true);
+});
+
+player.addEventListener('close', () => {
+  if (!watching) return;
+  const session = watching;
+  watching = undefined;
+  saveVideo(session, true);
+  session.abort.abort();
+  session.media.pause();
+  session.controls?.destroy();
+  session.media.removeAttribute('src');
+  session.media.load();
+  playerFrame.replaceChildren();
+});
+
+function applyVisited(row, key) {
+  if (!key) return;
+  row.dataset.visitKey = key;
+  row.toggleAttribute('data-visited', visitedFiles.has(key));
+}
+
+function recordVisit(key) {
+  if (!key || visitedFiles.has(key)) return;
+  visitedFiles.add(key);
+  const rows = document.querySelectorAll('.row[data-visit-key="' + key + '"]');
+  rows.forEach(row => row.setAttribute('data-visited', ''));
+  request('visited/' + key, {method:'POST', keepalive:true}).catch(() => {
+    visitedFiles.delete(key);
+    document.querySelectorAll('.row[data-visit-key="' + key + '"]')
+      .forEach(row => row.removeAttribute('data-visited'));
+  });
+}
+
+function action(link, title, primary = false) {
+  if (link.action === 'browse') return anchor(link.label, '#exercise/' + link.file);
+  if (link.action === 'external') return anchor(link.label, link.url, false);
+  if (link.action === 'play') return button(link.label, () => play(link, title), primary ? 'primary' : '');
+  if (link.action === 'vlc' || link.action === 'open') {
+    const route = 'open/' + link.file + (link.action === 'vlc' ? '/vlc' : '');
+    return button(link.label, async () => {
+      if (await openLocal(route)) recordVisit(link.visitKey);
+    }, primary ? 'primary' : '');
+  }
+  const fileLink = anchor(link.label, 'file/' + link.file, false);
+  fileLink.addEventListener('click', () => recordVisit(link.visitKey));
+  if (primary) fileLink.className = 'primary';
+  return fileLink;
+}
+
+function actions(links, title, compact = false) {
+  const wrapper = el('div', undefined, 'actions');
+  if (!links.length) return wrapper;
+  if (!compact) {
+    wrapper.append(...links.map(link => action(link, title)));
+    return wrapper;
+  }
+  const [first, ...remaining] = links;
+  const main = action(first.file !== undefined && first.action !== 'browse' ? {...first, label:'Open'} : first,
+                      title, true);
+  main.title = first.action === 'play' ? 'Play in the guide' : first.label;
+  wrapper.append(main);
+  if (first.file === undefined || first.action === 'browse') return wrapper;
+  wrapper.append(button('Open with', () => chooseApp(first.file, first.visitKey)));
+  const more = el('details', undefined, 'file-actions');
+  const summary = el('summary', '⋯');
+  summary.setAttribute('aria-label', 'More file actions');
+  summary.title = 'More file actions';
+  const menu = el('div', undefined, 'file-menu');
+  menu.append(
+    button('Show in file manager', () => openLocal('open/' + first.file + '/folder')),
+    button('Copy path for terminal', () => copyPath(first.file, true)),
+    button('Copy raw path', () => copyPath(first.file, false)),
+  );
+  if (remaining.length) {
+    menu.append(el('hr'), ...remaining.map(link =>
+      action(link.action === 'play' ? {...link, activityKey:first.visitKey} : link, title)));
+  }
+  menu.addEventListener('click', event => {
+    if (event.target.closest('button, a')) more.open = false;
+  });
+  more.append(summary, menu);
+  wrapper.append(more);
+  return wrapper;
+}
+
+function trackCount(list) {
+  return list.filter(step => step.item.id && completed.has(step.item.id)).length;
+}
+
+function included(item, section) {
+  const optional = section.tier === 'optional' || item.optional;
+  return scope.value === 'all' || (scope.value === 'optional') === optional;
+}
+
+function updateProgress() {
+  const path = [...studySteps.values()].filter(({week, item}) => week.section.tier !== 'optional' && !item.optional);
+  const done = trackCount(path);
+  const progress = byId('course-progress');
+  progress.hidden = !canSave;
+  progress.max = path.length || 1;
+  progress.value = done;
+  const percent = path.length ? Math.round(100 * done / path.length) : 0;
+  byId('progress-count').textContent = canSave ?
+    done + ' / ' + path.length + ' completed · ' + percent + '%' : 'Progress unavailable · reload to retry';
+  const next = path.find(step => !completed.has(step.item.id));
+  const continuation = byId('continue');
+  continuation.hidden = !next;
+  if (next) continuation.href = '#' + next.week.id + '/' + next.item.id;
+  for (const [id, block] of courseBlocks) {
+    const section = sections.get(id);
+    const done = trackCount(section.steps);
+    block.progress.hidden = !canSave;
+    block.progress.max = section.steps.length || 1;
+    block.progress.value = done;
+    block.count.textContent = canSave ? done + '/' + section.steps.length : 'Unavailable';
+  }
+}
+
+function studyScroll() {
+  return Math.max(0, Math.round(mobileView.matches ? -studyPane.getBoundingClientRect().top : studyPane.scrollTop));
+}
+
+function moveStudyPane(scroll) {
+  if (mobileView.matches) {
+    window.scrollTo(0, scroll > 0 ? studyPane.getBoundingClientRect().top + window.scrollY + scroll : 0);
+  } else {
+    studyPane.scrollTop = scroll;
+  }
+}
+
+function saveStudyPosition(week = activeWeek, item = activeItem, scroll = studyScroll()) {
+  if (!week || !canSave || serverStopped) return;
+  if (studyView && week === activeWeek) activeScroll = scroll;
+  const position = week.id + '/' + (item || '-') + '/' + (scroll ?? '-');
+  if (position === lastSavedPosition) return;
+  lastSavedPosition = position;
+  request('position/' + position, {method:'POST', keepalive:true}).catch(() => {
+    if (lastSavedPosition === position) lastSavedPosition = undefined;
+  });
+}
+
+function rememberStep(week, item) {
+  if (studyView && week === activeWeek) {
+    activeItem = item.id;
+    saveStudyPosition();
+  } else {
+    saveStudyPosition(week, item.id, null);
+  }
+}
+
+function saveVisiblePosition() {
+  if (studyView && !search.value.trim() && !(mobileView.matches && nav.classList.contains('expanded'))) {
+    saveStudyPosition();
+  }
+}
+
+function schedulePositionSave() {
+  clearTimeout(positionTimer);
+  positionTimer = setTimeout(saveVisiblePosition, 200);
+}
+
+function studyRow(item, week) {
+  const isAssignment = item.kind === 'Assignment' || item.kind === 'Project' ||
+    (item.kind === 'Notebook' && !item.optional && week.section.tier === 'core');
+  const row = el('div', undefined, 'row' + (isAssignment ? ' task' : '') +
+    (item.kind === 'Reference' ? ' reading' : ''));
+  const label = el(item.id ? 'label' : 'div', undefined, item.id ? 'study-step' : '');
+  if (item.id) {
+    row.id = 'step-' + item.id;
+    const check = el('input');
+    check.type = 'checkbox';
+    check.checked = completed.has(item.id);
+    check.disabled = !canSave;
+    check.setAttribute('aria-label', 'Mark complete: ' + item.title);
+    row.classList.toggle('completed', check.checked);
+    check.addEventListener('change', async () => {
+      rememberStep(week, item);
+      check.disabled = true;
+      const next = check.checked;
+      try {
+        await request('progress/' + item.id + '/' + (next ? 'complete' : 'incomplete'), {method:'POST'});
+        if (next) completed.add(item.id);
+        else completed.delete(item.id);
+        row.classList.toggle('completed', next);
+        updateProgress();
+      } catch (error) {
+        check.checked = completed.has(item.id);
+        note(error.message, true);
+      } finally {
+        check.disabled = false;
+      }
+    });
+    label.append(check);
+  }
+  const title = el('span');
+  const [icon, kind] = kinds[item.kind] || ['', item.kind];
+  const badge = el('span', undefined, 'kind');
+  const symbol = el('b', icon);
+  symbol.setAttribute('aria-hidden', 'true');
+  badge.append(symbol, ' ' + kind);
+  title.append(badge, el('span', item.title, 'title'));
+  if (item.optional || week.section.tier === 'optional') title.append(el('span', 'Optional', 'tag'));
+  if (item.kind === 'Online lab') title.append(el('span', 'On Coursera', 'tag'));
+  if (item.note) title.append(el('span', item.note, 'item-note'));
+  const videoKey = item.links.find(link => link.action === 'play')?.resumeKey;
+  if (videoPositions[videoKey]) {
+    const time = new Date(videoPositions[videoKey] * 1000).toISOString().slice(11, 19);
+    title.append(el('span', 'Resume at ' + time, 'tag'));
+  }
+  applyVisited(row, item.links[0]?.visitKey);
+  row.addEventListener('click', event => {
+    if (event.target.closest('.actions button, .actions a')) rememberStep(week, item);
+  });
+  label.append(title);
+  row.append(label, actions(item.links, item.title, true));
+  return row;
+}
+
+function heading(label, title, text, links = []) {
+  const node = el('div', undefined, 'weekhead');
+  if (label) node.append(el('p', label, 'eyebrow'));
+  node.append(el('h2', title));
+  if (text) node.append(el('p', text, 'file-source'));
+  if (links.length) {
+    const tools = actions(links, title);
+    tools.className = 'week-tools';
+    node.append(tools);
+  }
+  return node;
+}
+
+function topic(label) {
+  const node = el('section', undefined, 'topic');
+  node.append(el('h3', label));
+  return node;
+}
+
+function selectedPath(hash) {
+  const [id, unit, item] = hash.split('/');
+  const week = unitById.get(id + '/' + unit);
+  if (week) return {week, item:studySteps.get(item)?.week === week ? item : undefined};
+  if (studySteps.has(id)) return {week:studySteps.get(id).week, item:id};
+  const section = sections.get(id);
+  if (section) return {week:section.units[0]};
+  return {week:activeWeek || units[0]};
+}
+
+function renderWeek(week, focusItem) {
+  const {section} = week;
+  const info = weekLabel(week);
+  const courseNumber = /^(?:ml|dl)-(\d+)$/.exec(section.id)?.[1];
+  const courseLabel = courseNumber && info.type === 'Week' ? 'Course ' + courseNumber : section.title;
+  const period = info.type ? ' · ' + info.type + ' ' + info.number : '';
+  const tier = section.tier === 'optional' ? ' · Optional' : '';
+  const links = (week.links || []).map(link => link.action === 'browse' ? {...link, action:'open'} : link);
+  if (!links.length) links.push(...section.links);
+  if (section.source) links.push({label:'Official course ↗', action:'external', url:section.source});
+  content.append(heading(courseLabel + period + tier, info.title, '', links));
+  let currentGroup, previousGroup;
+  const visible = week.items.filter(item => included(item, section) || item.id === focusItem);
+  for (const item of visible) {
+    const group = item.group || 'Study material';
+    if (group !== previousGroup) {
+      currentGroup = topic(group);
+      previousGroup = group;
+      content.append(currentGroup);
+    }
+    currentGroup.append(studyRow(item, week));
+  }
+  if (!visible.length) content.append(el('p', 'No study steps match this filter.', 'file-source'));
+  const exerciseFolder = (week.links || []).find(link => link.action === 'browse');
+  if (exerciseFolder) content.append(supportingFiles(exerciseFolder));
+  if (section.links.length && week.links?.length) {
+    const files = el('details', undefined, 'assets');
+    files.append(el('summary', 'Course files'), actions(section.links, section.title));
+    content.append(files);
+  }
+  const index = units.indexOf(week);
+  const navigation = el('div', undefined, 'navigation');
+  const prev = el('span');
+  const next = el('span');
+  if (index > 0) prev.append(anchor('‹ ' + units[index - 1].title, '#' + units[index - 1].id));
+  if (index + 1 < units.length) next.append(anchor('Next · ' + units[index + 1].title + ' ›', '#' + units[index + 1].id));
+  navigation.append(prev, next);
+  content.append(navigation);
+  if (focusItem) byId('step-' + focusItem)?.classList.add('resume-target');
+}
+
+function fileRow(entry, showPath = false) {
+  const row = el('div', undefined, 'row');
+  const name = el('div');
+  const label = entry.folder ? anchor(entry.name, '#exercise/' + entry.file) : el('span', entry.name, 'title');
+  name.append(label);
+  if (showPath) name.append(el('span', entry.program + ' / ' + entry.relative, 'asset-path'));
+  const links = entry.folder ? [{label:'Browse folder', action:'browse', file:entry.file},
+                                {label:'File manager', action:'open', file:entry.file}] :
+    [{label:'Open', action:'open', file:entry.file, visitKey:entry.visitKey},
+     {label:'View or download', action:'view', file:entry.file, visitKey:entry.visitKey}];
+  applyVisited(row, entry.visitKey);
+  row.append(name, actions(links, entry.name, !entry.folder));
+  return row;
+}
+
+function supportingFiles(folder) {
+  const details = el('details', undefined, 'assets');
+  const body = el('div', undefined, 'asset-list');
+  details.append(el('summary', 'Supporting exercise files'), body);
+  details.addEventListener('toggle', async () => {
+    if (!details.open || body.childNodes.length) return;
+    try {
+      const data = await request('exercises/' + folder.file);
+      body.append(...data.entries.map(entry => fileRow(entry)));
+    } catch (error) {
+      note(error.message, true);
+    }
+  });
+  return details;
+}
+
+async function renderExercises(id, generation) {
+  if (!id) {
+    content.append(heading('', 'Exercise library', 'Browse the local notebooks, quizzes, lab code, model files, and datasets for each program.'));
+    const group = topic('Exercise folders');
+    for (const program of exerciseRoots) {
+      const row = el('div', undefined, 'row');
+      const label = el('div');
+      label.append(el('span', program.name, 'title'), el('span', program.count.toLocaleString() + ' files', 'asset-path'));
+      row.append(label, actions([{label:'Browse exercises', action:'browse', file:program.file},
+                                  {label:'File manager', action:'open', file:program.file}], program.name));
+      group.append(row);
+    }
+    content.append(group);
+    return;
+  }
+  const data = await request('exercises/' + id);
+  if (generation !== viewGeneration) return;
+  content.append(heading('Exercise library', data.title, '', [{label:'File manager', action:'open', file:Number(id)}]));
+  const crumbs = el('p', undefined, 'file-source');
+  crumbs.append(anchor('All exercises', '#exercises'));
+  for (const crumb of data.crumbs) if (crumb.file !== Number(id)) {
+    crumbs.append(' / ', anchor(crumb.name, '#exercise/' + crumb.file));
+  }
+  content.append(crumbs);
+  const group = topic('Files in this folder');
+  if (!data.entries.length) group.append(el('div', 'This folder is empty.', 'row'));
+  else group.append(...data.entries.map(entry => fileRow(entry)));
+  content.append(group);
+}
+
+function renderOrder() {
+  content.append(heading('', 'Recommended study order',
+    'Use the exercises as you go. The optional courses fit around the main path.'));
+  const main = topic('Recommended path');
+  const list = el('ol', undefined, 'path-list');
+  const stages = [
+    ['ml-1', 'Andrew Ng’s Machine Learning Specialization', 'Supervised Learning → Advanced Learning Algorithms → Unsupervised Learning, Recommenders, and Reinforcement Learning.'],
+    ['project', 'Build one small ML project', 'Train a baseline and inspect its errors on held-out data.'],
+    ['dl-1', 'Andrew Ng’s Deep Learning Specialization', 'Neural Networks → Improving Deep Neural Networks → Structuring ML Projects → CNNs → Sequence Models.'],
+    ['fast-1', 'fast.ai Part 1', 'Recommended hands-on PyTorch practice after the foundations.'],
+  ];
+  for (const [id, title, description] of stages) if (sections.has(id)) {
+    const row = el('li');
+    row.append(anchor(title, '#' + id), el('p', description, 'file-source'));
+    list.append(row);
+  }
+  main.append(list);
+  content.append(main);
+  const optional = topic('Optional courses');
+  for (const section of sections.values()) if (section.tier === 'optional') {
+    const row = el('div', undefined, 'row');
+    const label = el('div');
+    label.append(anchor(section.title, '#' + section.id), el('p', section.description, 'file-source'));
+    row.append(label);
+    optional.append(row);
+  }
+  content.append(optional);
+}
+
+function renderProgress() {
+  content.append(heading('', 'Progress by course', 'Completion is saved locally and shared with your original Machine Learning guide.'));
+  const group = topic('Courses');
+  for (const section of sections.values()) {
+    const steps = section.steps;
+    const row = el('div', undefined, 'row');
+    row.append(anchor(section.title, '#' + section.id), el('span', trackCount(steps) + ' / ' + steps.length + ' completed'));
+    group.append(row);
+  }
+  content.append(group);
+}
+
+function renderServer() {
+  content.append(heading('', 'Data and server',
+    'Closing the browser tab leaves the local server running. Stop it here when you are done.'));
+  const controls = topic('Local server');
+  const row = el('div', undefined, 'row');
+  const status = el('p', serverStopped ? 'Server stopped. Reopen the guide from your app menu to start it again.' :
+    'Server running on this computer.', 'file-source');
+  const stop = button('Stop server', async () => {
+    stop.disabled = true;
+    try {
+      await request('shutdown', {method:'POST'});
+      serverStopped = true;
+      status.textContent = 'Server stopped. Reopen the guide from your app menu to start it again.';
+      for (const open of locations.querySelectorAll('button')) open.disabled = true;
+      note('Guide server stopped.');
+    } catch (error) {
+      note(error.message, true);
+      stop.disabled = false;
+    }
+  });
+  stop.disabled = serverStopped;
+  row.append(status, stop);
+  controls.append(row);
+  content.append(controls);
+  const locations = topic('Stored on this computer');
+  for (const [key, label] of [['progress','Progress, visited files, study position, and video resume points'], ['courses','Course folders'],
+    ['launcher','App-menu entry'], ['runtime','Temporary server files']]) {
+    if (!storage[key]) continue;
+    const line = el('div', undefined, 'row');
+    const value = el('div');
+    value.append(el('span', label, 'title'), el('code', storage[key], 'asset-path'));
+    const open = button('Open folder', () => openLocal('storage/' + key + '/open'));
+    open.setAttribute('aria-label', 'Open folder for ' + label);
+    open.disabled = serverStopped;
+    line.append(value, open);
+    locations.append(line);
+  }
+  content.append(locations);
+}
+
+async function renderSearch(term, exercisesOnly, generation) {
+  content.append(heading('', exercisesOnly ? 'Search exercise files' : 'Search results'));
+  const words = term.toLowerCase().split(/\s+/);
+  const matches = value => words.every(word => value.toLowerCase().includes(word));
+  let studyHits = 0;
+  if (!exercisesOnly) for (const week of units) {
+    const found = week.items.filter(item => included(item, week.section) &&
+      matches([week.section.title, week.title, item.kind, item.title, item.group, item.note].join(' ')));
+    if (!found.length) continue;
+    const group = topic('');
+    group.firstElementChild.append(anchor(week.section.title + ' · ' + week.title, '#' + week.id));
+    group.append(...found.map(item => studyRow(item, week)));
+    content.append(group);
+    studyHits += found.length;
+  }
+  if (exercisesOnly || scope.value === 'all') {
+    exerciseIndex ||= request('exercises/index').catch(error => { exerciseIndex = undefined; throw error; });
+    const index = await exerciseIndex;
+    if (generation !== viewGeneration) return;
+    const files = index.filter(entry => matches(entry.program + ' ' + entry.relative));
+    if (files.length) {
+      const group = topic('Exercise files · ' + files.length.toLocaleString());
+      group.append(...files.slice(0, 120).map(entry => fileRow(entry, true)));
+      if (files.length > 120) group.append(el('div', 'Showing the first 120 matches. Add a course, week, or filename to narrow the results.', 'row'));
+      content.append(group);
+      return;
+    }
+  }
+  if (!studyHits) content.append(el('p', 'No matching material found.', 'file-source'));
+}
+
+function markNavigation(week, page) {
+  if (week) {
+    activeWeek = week;
+    lastWeekByCourse.set(week.section.id, week);
+    for (const [id, block] of courseBlocks) block.trigger.toggleAttribute('data-active', id === week.section.id);
+    for (const [id, block] of programBlocks) block.trigger.toggleAttribute('data-active', id === week.section.program);
+  }
+  for (const link of document.querySelectorAll('.guide-nav a, #weeks a')) {
+    const current = link.closest('.guide-nav') ? link.hash === '#' + page : week && link.hash === '#' + week.id;
+    if (current) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+async function render({move = false, preserveMobile = false, resume} = {}) {
+  const generation = ++viewGeneration;
+  const hash = location.hash.slice(1);
+  const exercise = hash.match(/^exercise\/(\d+)$/);
+  const exercisePage = Boolean(exercise || hash === 'exercises');
+  const page = serverStopped ? 'server' : exercisePage ? 'exercises' :
+    ['order','progress','server'].includes(hash) ? hash : 'map';
+  const term = search.value.trim();
+  const {week, item} = selectedPath(hash);
+  let target = item;
+  studyView = page === 'map' && !term && Boolean(week);
+  if (studyView) {
+    if (move || week !== activeWeek || item) activeItem = item;
+    if (resume) activeItem = resume.item;
+    if (move && !preserveMobile) openBranch(week.section);
+    target = activeItem;
+  }
+  content.replaceChildren();
+  markNavigation(studyView ? week : null, page);
+  try {
+    if (page === 'server') renderServer();
+    else if (term) await renderSearch(term, exercisePage, generation);
+    else if (exercisePage) await renderExercises(exercise?.[1], generation);
+    else if (page === 'order') renderOrder();
+    else if (page === 'progress') renderProgress();
+    else if (week) renderWeek(week, target);
+  } catch (error) {
+    if (generation === viewGeneration) content.append(el('p', error.message, 'file-source'));
+  }
+  if (generation !== viewGeneration) return;
+  if (resume?.scroll != null) moveStudyPane(resume.scroll);
+  else if ((resume || move) && target && studyView) byId('step-' + target)?.scrollIntoView({block:'center'});
+  else if (move && !(mobileView.matches && preserveMobile)) moveStudyPane(0);
+  if (move && studyView) {
+    if (mobileView.matches && preserveMobile) saveStudyPosition(week, activeItem, 0);
+    else saveVisiblePosition();
+  }
+}
+
+function accordion(id, label, extra, className, toggle) {
+  const node = el('section', undefined, className);
+  const trigger = button('', toggle, 'nav-node');
+  const arrow = el('span', undefined, 'nav-arrow');
+  arrow.setAttribute('aria-hidden', 'true');
+  trigger.append(arrow, el('span', label, 'nav-label'));
+  if (extra) trigger.append(el('span', extra, 'nav-optional'));
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.setAttribute('aria-controls', 'panel-' + id);
+  const panel = el('div', undefined, 'nav-panel');
+  panel.id = 'panel-' + id;
+  panel.inert = true;
+  const body = el('div');
+  panel.append(body);
+  node.append(trigger, panel);
+  return {node, trigger, panel, body};
+}
+
+function openBranch(section) {
+  for (const [id, block] of programBlocks) expand(block, id === section.program);
+  for (const [id, block] of courseBlocks) expand(block, id === section.id);
+}
+
+function expand(block, opened) {
+  block.trigger.setAttribute('aria-expanded', String(opened));
+  block.panel.toggleAttribute('data-open', opened);
+  block.panel.inert = !opened;
+}
+
+function toggleProgram(id) {
+  const opened = programBlocks.get(id).panel.inert;
+  for (const [key, block] of programBlocks) expand(block, opened && id === key);
+  for (const block of courseBlocks.values()) expand(block, false);
+}
+
+function toggleCourse(section) {
+  const opened = courseBlocks.get(section.id).panel.inert;
+  for (const [id, block] of courseBlocks) expand(block, opened && id === section.id);
+  if (!opened) return;
+  const week = lastWeekByCourse.get(section.id) || section.units[0];
+  if (week && (week !== activeWeek || !studyView)) navigate('#' + week.id, {preserveMobile:true});
+}
+
+function buildNav(data) {
+  for (const section of data.sections) {
+    const program = section.id.split('-')[0];
+    section.program = program;
+    if (!programBlocks.has(program)) {
+      const block = accordion(program, programTitles[program], program === 'mit' ? 'Optional' : '',
+                              'nav-program', () => toggleProgram(program));
+      nav.append(block.node);
+      programBlocks.set(program, block);
+    }
+    const number = /^(?:ml|dl)-(\d+)$/.exec(section.id)?.[1];
+    const label = program === 'fast' ? 'Part ' + section.id.at(-1) + section.title.slice('fast.ai'.length) :
+      program === 'mit' ? 'Introduction to Deep Learning' : (number ? number + '. ' : '') + section.title;
+    const block = accordion(section.id + '-course', label, section.tier === 'optional' && program !== 'mit' ? 'Optional' : '',
+                            'nav-course', () => toggleCourse(section));
+    const caption = el('span', undefined, 'nav-course-caption');
+    const name = block.trigger.querySelector('.nav-label');
+    name.replaceWith(caption);
+    const stats = el('span', undefined, 'nav-course-progress');
+    block.progress = el('progress');
+    block.progress.setAttribute('aria-label', label + ' progress');
+    block.count = el('span');
+    stats.append(block.progress, block.count);
+    caption.append(name, stats);
+    courseBlocks.set(section.id, block);
+    programBlocks.get(program).body.append(block.node);
+    section.steps = [];
+    section.units.forEach((week, index) => {
+      week.id = section.id + '/w' + (index + 1);
+      week.section = section;
+      units.push(week);
+      unitById.set(week.id, week);
+      for (const item of week.items) if (item.id) {
+        const step = {week, item};
+        studySteps.set(item.id, step);
+        section.steps.push(step);
+      }
+      const info = weekLabel(week);
+      const caption = info.type === 'Week' ? 'W' + info.number + ' · ' + info.title : week.title;
+      block.body.append(anchor(caption, '#' + week.id));
+    });
+    sections.set(section.id, section);
+  }
+}
+
+function navigate(hash, {preserveMobile = false} = {}) {
+  saveVisiblePosition();
+  const resume = hash === '#map' && activeWeek ? {item:activeItem, scroll:activeScroll} : undefined;
+  search.value = '';
+  if (hash !== location.hash) history.pushState(null, '', hash);
+  return render({move:true, preserveMobile, resume});
+}
+
+document.addEventListener('click', event => {
+  const link = event.target.closest('a[data-route]');
+  if (!link || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  nav.classList.remove('expanded');
+  byId('toggle').setAttribute('aria-expanded', 'false');
+  navigate(link.hash);
+});
+byId('toggle').addEventListener('click', () => {
+  byId('toggle').setAttribute('aria-expanded', nav.classList.toggle('expanded'));
+});
+search.addEventListener('input', () => render());
+scope.addEventListener('input', () => render());
+studyPane.addEventListener('scroll', schedulePositionSave, {passive:true});
+window.addEventListener('scroll', schedulePositionSave, {passive:true});
+window.addEventListener('pagehide', saveVisiblePosition);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveVisiblePosition();
+});
+history.scrollRestoration = 'manual';
+window.addEventListener('hashchange', () => {
+  search.value = '';
+  render({move:true});
+});
+
+if (location.protocol === 'file:') {
+  content.replaceChildren(heading('', 'Open from the app menu',
+    'Launch Machine Learning Study Guide from your app menu to load your courses and saved progress.'));
+  byId('course-progress').hidden = true;
+  search.closest('.searchbar').hidden = true;
+  document.querySelector('.guide-nav').hidden = true;
+  document.querySelector('.layout').classList.add('static-file');
+  nav.hidden = true;
+} else request('library').then(async data => {
+  exerciseRoots = data.exercises;
+  storage = data.storage;
+  canSave = Array.isArray(data.completed);
+  completed = new Set(data.completed || []);
+  buildNav(data);
+  videoPositions = data.resume.videos;
+  visitedFiles = new Set(data.resume.visited);
+  activeWeek = unitById.get(data.resume.week);
+  if (activeWeek) {
+    lastWeekByCourse.set(activeWeek.section.id, activeWeek);
+    activeScroll = data.resume.scroll;
+    lastSavedPosition = [activeWeek.id, data.resume.item || '-', data.resume.scroll ?? '-'].join('/');
+  }
+  const resume = activeWeek && ['', '#map'].includes(location.hash) ? data.resume : undefined;
+  if (resume) openBranch(activeWeek.section);
+  updateProgress();
+  await render({resume, move:!resume && Boolean(location.hash)});
+  window.focus();
+  if (document.activeElement === document.body) content.focus({preventScroll:true});
+}).catch(error => {
+  content.textContent = error.message;
+});

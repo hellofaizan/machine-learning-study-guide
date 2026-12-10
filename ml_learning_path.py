@@ -62,10 +62,10 @@ ML_OPTIONAL_LABS = {
 }
 ML_LAB_ARCHIVE = "https://github.com/mohadeseh-ghafoori/Coursera-Machine-Learning-Specialization"
 ASSETS = {
-    "assets/guide-icon.png", "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
+    "assets/guide.css", "assets/guide.js", "assets/guide-icon.png", "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
     "assets/plyr/plyr.svg", "assets/plyr/blank.mp4",
 }
-CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
        "connect-src 'self'; media-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'")
 VIDEO_SUFFIX = {".mp4", ".m4v"}
 READING_SUFFIX = {".html", ".pdf", ".txt", ".pptx", ".doc"}
