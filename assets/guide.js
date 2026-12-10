@@ -34,6 +34,7 @@ let studyView = false;
 let videoPositions = {};
 let visitedFiles = new Set();
 let watching;
+let activity;
 let exerciseIndex;
 let completed = new Set();
 let canSave = false;
@@ -182,8 +183,9 @@ function play(link, title) {
   const options = {signal:abort.signal};
   const saved = videoPositions[link.resumeKey] || 0;
   const session = {media, key:link.resumeKey, visitKey:link.visitKey, file:link.file,
-                   saved, restored:false, abort, controls:null};
+                   course:link.course, saved, restored:false, abort, controls:null};
   watching = session;
+  activity?.sample();
 
   const playerContext = byId('player-context');
   byId('playing').textContent = title;
@@ -207,6 +209,9 @@ function play(link, title) {
   media.addEventListener('timeupdate', () => saveVideo(session), options);
   for (const event of ['pause', 'seeked', 'ended']) {
     media.addEventListener(event, () => saveVideo(session, true), options);
+  }
+  for (const event of ['playing', 'waiting', 'pause', 'ended', 'seeking', 'seeked']) {
+    media.addEventListener(event, () => activity?.sample(), options);
   }
   media.addEventListener('error', () => {
     playerContext.textContent = 'This video could not play in the guide. Open it in VLC.';
@@ -284,6 +289,7 @@ player.addEventListener('close', () => {
   if (!watching) return;
   const session = watching;
   watching = undefined;
+  activity?.sample();
   saveVideo(session, true);
   session.abort.abort();
   session.media.pause();
@@ -656,13 +662,82 @@ function renderOrder() {
   content.append(optional);
 }
 
-function renderProgress() {
-  content.append(heading('', 'Progress by course', 'Completion is saved locally and shared with your original Machine Learning guide.'));
+function duration(seconds) {
+  if (!seconds) return '0 min';
+  if (seconds < 60) return '<1 min';
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return hours ? hours + 'h ' + minutes + 'm' : minutes + ' min';
+}
+
+function activityChart(days) {
+  const chart = el('ol', undefined, 'activity-chart');
+  const highest = Math.max(60, ...days.map(day => day.seconds));
+  const dateFormat = new Intl.DateTimeFormat(undefined, {month:'short', day:'numeric'});
+  days.forEach((day, index) => {
+    const label = dateFormat.format(new Date(day.day + 'T12:00:00'));
+    const point = el('li');
+    const column = el('span', undefined, 'activity-column');
+    const bar = el('span', undefined, 'activity-bar');
+    const caption = el('span', label, 'activity-date');
+    point.title = label + ' · ' + duration(day.seconds) + ' · ' + day.completed + ' completed';
+    point.setAttribute('aria-label', point.title);
+    bar.style.setProperty('--value', day.seconds / highest * 100 + '%');
+    bar.toggleAttribute('data-empty', !day.seconds);
+    column.append(bar);
+    if (days.length > 7 && index % 5 !== 0 && index !== days.length - 1) caption.classList.add('sr-only');
+    point.append(column, caption);
+    chart.append(point);
+  });
+  return chart;
+}
+
+async function renderProgress(generation) {
+  content.append(heading('', 'Progress', 'Study time is recorded while the guide is in focus. It starts accumulating with this update.'));
+  activity?.sample();
+  await activity?.upload();
+  const stats = await request('activity');
+  if (generation !== viewGeneration) return;
+  const cards = el('div', undefined, 'stat-grid');
+  const total = stats.reading + stats.video;
+  const recent = stats.days.slice(-7);
+  const weekTotal = recent.reduce((sum, day) => sum + day.seconds, 0);
+  const checked = recent.reduce((sum, day) => sum + day.completed, 0);
+  for (const [label, value, detail] of [
+    ['Active study time', duration(total), duration(stats.video) + ' video · ' + duration(stats.reading) + ' in lessons'],
+    ['Last 7 days', duration(weekTotal), checked + ' activities marked complete'],
+    ['Current streak', stats.currentStreak + (stats.currentStreak === 1 ? ' day' : ' days'), 'Longest · ' + stats.longestStreak + ' days'],
+    ['Active days', stats.activeDays.toLocaleString(), 'Days studied or checked off work'],
+  ]) {
+    const card = el('div', undefined, 'stat-card');
+    card.append(el('p', label), el('strong', value), el('small', detail));
+    cards.append(card);
+  }
+  content.append(cards);
+  const timeline = topic('Study time by day');
+  const chartBody = el('div', undefined, 'chart-body');
+  const range = el('select');
+  range.setAttribute('aria-label', 'Activity chart date range');
+  for (const count of [7, 30]) range.append(new Option('Last ' + count + ' days', count));
+  const plot = el('div');
+  const renderChart = () => plot.replaceChildren(activityChart(stats.days.slice(-Number(range.value))));
+  range.addEventListener('change', renderChart);
+  renderChart();
+  chartBody.append(range, plot);
+  timeline.append(chartBody);
+  content.append(timeline);
   const group = topic('Courses');
   for (const section of sections.values()) {
     const steps = section.steps;
     const row = el('div', undefined, 'row');
-    row.append(anchor(section.title, '#' + section.id), el('span', trackCount(steps) + ' / ' + steps.length + ' completed'));
+    const count = trackCount(steps);
+    const completion = el('progress', undefined, 'course-completion');
+    completion.max = steps.length || 1;
+    completion.value = count;
+    completion.setAttribute('aria-label', section.title + ' progress');
+    const lead = el('div', undefined, 'course-stat');
+    lead.append(anchor(section.title, '#' + section.id), completion);
+    row.append(lead, el('span', count + '/' + steps.length + ' complete · ' + duration(stats.byCourse[section.id] || 0), 'file-source'));
     group.append(row);
   }
   content.append(group);
@@ -772,12 +847,13 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   }
   content.replaceChildren();
   markNavigation(studyView ? week : null, page);
+  activity?.sample();
   try {
     if (page === 'server') renderServer();
     else if (term) await renderSearch(term, exercisePage, generation);
     else if (exercisePage) await renderExercises(exercise?.[1], generation);
     else if (page === 'order') renderOrder();
-    else if (page === 'progress') renderProgress();
+    else if (page === 'progress') await renderProgress(generation);
     else if (week) renderWeek(week, target);
   } catch (error) {
     if (generation === viewGeneration) content.append(el('p', error.message, 'file-source'));
@@ -941,6 +1017,12 @@ if (location.protocol === 'file:') {
   await render({resume, move:!resume && Boolean(location.hash)});
   window.focus();
   if (document.activeElement === document.body) content.focus({preventScroll:true});
+  if (canSave) activity = new StudyActivity(request,
+    () => studyView && !watching && !chooser.open && !serverStopped ? activeWeek?.section.id : null,
+    () => {
+      const media = watching?.media;
+      return media && !media.paused && !media.ended && !media.seeking && media.readyState >= 3 ? watching.course : null;
+    });
 }).catch(error => {
   content.textContent = error.message;
 });

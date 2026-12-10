@@ -22,6 +22,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import urlopen
 import webbrowser
 
+from guide_activity import dashboard, record_activity
 import guide_support as legacy
 
 HERE = Path(__file__).resolve().parent
@@ -62,7 +63,7 @@ ML_OPTIONAL_LABS = {
 }
 ML_LAB_ARCHIVE = "https://github.com/mohadeseh-ghafoori/Coursera-Machine-Learning-Specialization"
 ASSETS = {
-    "assets/guide.css", "assets/guide.js", "assets/guide-icon.png", "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
+    "assets/guide.css", "assets/guide.js", "assets/activity.js", "assets/guide-icon.png", "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
     "assets/plyr/plyr.svg", "assets/plyr/blank.mp4",
 }
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -123,6 +124,7 @@ class Library:
         self.step_weeks = {}
         self.video_keys = set()
         self.visit_keys = set()
+        self.course_ids = set()
         self.legacy_visit_keys = {}
         self.legacy_visit_weeks = {}
         self.sections = []
@@ -209,10 +211,14 @@ class Library:
         return current
 
     def add(self, key, name, tier, description, units, root, links=(), source=None):
+        self.course_ids.add(key)
         for index, u in enumerate(units, 1):
             week = f"{key}/w{index}"
             self.weeks.add(week)
             for item in u["items"]:
+                for link in item["links"]:
+                    if link["action"] == "play":
+                        link["course"] = key
                 if item["id"]:
                     progress_key = str(root), item["id"]
                     self.keys[f"{key}-{item['id']}"] = progress_key
@@ -672,6 +678,11 @@ def handler_for(library, page, token, host):
                 return self.send_json(200, {"sections": library.sections, "completed": completed,
                                             "exercises": library.exercise_roots, "resume": resume,
                                             "storage": storage_locations(library.root)})
+            if route == "activity":
+                try:
+                    return self.send_json(200, dashboard(library))
+                except (OSError, sqlite3.Error):
+                    return self.send_json(500, {"message": "Could not read local study activity."})
             if route == "exercises/index":
                 return self.send_json(200, library.exercise_files)
             match = re.fullmatch(r"exercises/(\d{1,6})", route or "")
@@ -713,6 +724,17 @@ def handler_for(library, page, token, host):
             if self.headers.get("Origin") != f"http://{host}":
                 return self.send_error(403)
             route = self.route() or ""
+            if route == "activity":
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < length <= 1024:
+                        raise ValueError("Invalid study activity length")
+                    record_activity(library, json.loads(self.rfile.read(length)))
+                except ValueError:
+                    return self.send_error(400)
+                except (OSError, sqlite3.Error):
+                    return self.send_json(500, {"message": "Could not save local study activity."})
+                return self.send_json(200, {})
             if route == "shutdown":
                 try:
                     self.send_json(200, {"stopped": True})
