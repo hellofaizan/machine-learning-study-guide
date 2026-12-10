@@ -21,6 +21,7 @@ const kinds = {Video:['▶','Lecture'], Notebook:['◇','Lab'], Quiz:['?','Quiz'
 const programTitles = {ml:'Machine Learning Specialization', project:'Project checkpoint',
   dl:'Deep Learning Specialization', fast:'fast.ai', mit:'MIT 6.S191'};
 const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const units = [];
 const unitById = new Map();
 const sections = new Map();
@@ -179,6 +180,35 @@ function saveVideo(session, force = false) {
   request('playback/' + key + '/' + seconds, {method:'POST', keepalive:true}).catch(() => {});
 }
 
+function sampleAmbient(media) {
+  const canvas = el('canvas');
+  canvas.width = 2;
+  canvas.height = 2;
+  const context = canvas.getContext('2d', {willReadFrequently:true});
+  const paint = () => {
+    if (reducedMotion.matches || !context || media.readyState < 2) return;
+    try {
+      context.drawImage(media, 0, 0, 2, 2);
+      const pixels = context.getImageData(0, 0, 2, 2).data;
+      const tone = column => {
+        const base = column * 4;
+        const shade = [0, 1, 2].map(i => Math.round((pixels[base + i] + pixels[base + 8 + i]) * .34));
+        return 'rgb(' + shade.join(' ') + ' / .85)';
+      };
+      player.style.setProperty('--ambient-left', tone(0));
+      player.style.setProperty('--ambient-right', tone(1));
+    } catch {
+      clearInterval(timer);
+    }
+  };
+  const timer = setInterval(paint, 480);
+  return () => {
+    clearInterval(timer);
+    player.style.removeProperty('--ambient-left');
+    player.style.removeProperty('--ambient-right');
+  };
+}
+
 function play(link, title) {
   const media = el('video');
   media.id = 'video';
@@ -189,7 +219,8 @@ function play(link, title) {
   const options = {signal:abort.signal};
   const saved = videoPositions[link.resumeKey] || 0;
   const session = {media, key:link.resumeKey, visitKey:link.visitKey, file:link.file,
-                   course:link.course, saved, restored:false, abort, controls:null};
+                   course:link.course, saved, restored:false, abort, controls:null,
+                   stopAmbient:sampleAmbient(media)};
   watching = session;
   activity?.sample();
 
@@ -296,6 +327,7 @@ player.addEventListener('close', () => {
   const session = watching;
   watching = undefined;
   activity?.sample();
+  session.stopAmbient();
   saveVideo(session, true);
   session.abort.abort();
   session.media.pause();
@@ -405,6 +437,7 @@ function updateProgress() {
     block.progress.max = section.steps.length || 1;
     block.progress.value = done;
     block.count.textContent = canSave ? done + '/' + section.steps.length : 'Unavailable';
+    block.trigger.style.setProperty('--completed-width', done / block.progress.max * 100 + '%');
   }
 }
 
@@ -976,7 +1009,7 @@ function buildNav(data) {
     const name = block.trigger.querySelector('.nav-label');
     name.replaceWith(caption);
     const stats = el('span', undefined, 'nav-course-progress');
-    block.progress = el('progress');
+    block.progress = el('progress', undefined, 'sr-only');
     block.progress.setAttribute('aria-label', label + ' progress');
     block.count = el('span');
     stats.append(block.progress, block.count);
