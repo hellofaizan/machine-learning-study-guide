@@ -1,0 +1,19 @@
+{
+  "dependencies": {
+    "dompurify": "^3.5.1",
+    "katex": "^0.16.47",
+    "markdown-it": "^14.3.3",
+    "markdown-it-deflist": "^3.0.1",
+    "markdown-it-footnote": "^4.0.0",
+    "markdown-it-task-lists": "^2.1.1",
+    "markdown-it-texmath": "^1.0.0"
+  },
+  "private": true,
+  "name": "study-guide-markdown",
+  "scripts": {
+    "build": "esbuild source.mjs --bundle --minify --format=esm --legal-comments=external --outfile=renderer.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.7"
+  }
+}

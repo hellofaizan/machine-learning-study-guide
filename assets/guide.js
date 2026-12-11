@@ -17,6 +17,9 @@ const searchKind = byId('search-kind');
 const filters = [searchCourse, searchUnit, searchCompletion, searchKind];
 const player = byId('player');
 const playerFrame = byId('player-frame');
+const previewDialog = byId('markdown-viewer');
+const previewMarkdown = createMarkdownViewer(previewDialog, request);
+const playerComplete = byId('player-complete');
 const chooser = byId('app-chooser');
 const kinds = {Video:['▶','Lecture'], Notebook:['◇','Lab'], Quiz:['?','Quiz'],
   Assignment:['✎','Assignment'], Reference:['≡','Reading'], Slides:['≡','Slides'],
@@ -52,6 +55,10 @@ let viewGeneration = 0;
 let noticeTimer;
 let chooserRequest;
 let searchTimer;
+let celebrationTimer;
+let audio;
+let streakRequest = 0;
+const savingCompletions = new Set();
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -227,7 +234,53 @@ function sampleAmbient(media) {
   };
 }
 
-function play(link, title) {
+function showPlaybackFeedback(session, label) {
+  clearTimeout(session.feedbackTimer);
+  session.hud.textContent = label;
+  session.hud.classList.add('visible');
+  session.feedbackTimer = setTimeout(() => session.hud.classList.remove('visible'), 900);
+}
+
+function seekVideo(seconds) {
+  const session = watching;
+  if (!session || !Number.isFinite(session.media.duration)) return;
+  const {media} = session;
+  const before = media.currentTime;
+  const target = Math.max(0, Math.min(before + seconds, media.duration));
+  if (target === before) {
+    showPlaybackFeedback(session, seconds < 0 ? 'Start of video' : 'End of video');
+    return;
+  }
+  media.currentTime = target;
+  const now = performance.now();
+  const delta = target - before;
+  session.seekTotal = now - session.lastSeek < 650 && Math.sign(session.seekTotal) === Math.sign(delta)
+    ? session.seekTotal + delta : delta;
+  session.lastSeek = now;
+  const total = session.seekTotal;
+  showPlaybackFeedback(session, (total < 0 ? '↶ −' : '↷ +') +
+    Number(Math.abs(total).toFixed(1)) + 's');
+}
+
+function changePlaybackSpeed(direction) {
+  const session = watching;
+  if (!session) return;
+  const current = session.media.playbackRate;
+  const speed = direction > 0 ? speeds.find(n => n > current) : speeds.findLast(n => n < current);
+  if (speed === undefined) showPlaybackFeedback(session, current + '× speed');
+  else if (session.controls) session.controls.speed = speed;
+  else session.media.playbackRate = speed;
+}
+
+function updatePlayerCompletion() {
+  const id = watching?.step?.id;
+  playerComplete.hidden = !id || !canSave;
+  playerComplete.disabled = !id || savingCompletions.has(id);
+  playerComplete.textContent = completed.has(id) ? '✓ Completed' : 'Mark complete';
+  playerComplete.setAttribute('aria-pressed', String(completed.has(id)));
+}
+
+function play(link, title, step) {
   const media = el('video');
   media.id = 'video';
   media.controls = true;
@@ -236,10 +289,14 @@ function play(link, title) {
   const abort = new AbortController();
   const options = {signal:abort.signal};
   const saved = videoPositions[link.resumeKey] || 0;
-  const session = {media, key:link.resumeKey, visitKey:link.visitKey, file:link.file,
+  const hud = el('div', '', 'playback-feedback');
+  hud.setAttribute('role', 'status');
+  const session = {media, hud, step, key:link.resumeKey, visitKey:link.visitKey, file:link.file,
                    course:link.course, saved, restored:false, abort, controls:null,
                    stopAmbient:sampleAmbient(media)};
   watching = session;
+  updatePlayerCompletion();
+  byId('playback-rate').textContent = '1×';
   activity?.sample();
 
   const playerContext = byId('player-context');
@@ -262,6 +319,11 @@ function play(link, title) {
     session.restored = true;
   }, {...options, once:true});
   media.addEventListener('timeupdate', () => saveVideo(session), options);
+  media.addEventListener('ratechange', () => {
+    const rate = media.playbackRate + '×';
+    byId('playback-rate').textContent = rate;
+    showPlaybackFeedback(session, rate + ' speed');
+  }, options);
   for (const event of ['pause', 'seeked', 'ended']) {
     media.addEventListener(event, () => saveVideo(session, true), options);
   }
@@ -289,8 +351,18 @@ function play(link, title) {
       media.controls = true;
     }
   }
+  (media.closest('.plyr') || playerFrame).append(hud);
   media.play().catch(() => {});
 }
+
+byId('seek-back').addEventListener('click', () => seekVideo(-10));
+byId('seek-forward').addEventListener('click', () => seekVideo(10));
+byId('speed-down').addEventListener('click', () => changePlaybackSpeed(-1));
+byId('speed-up').addEventListener('click', () => changePlaybackSpeed(1));
+playerComplete.addEventListener('click', () => {
+  const id = watching?.step?.id;
+  if (id) setCompletion(id, !completed.has(id));
+});
 
 byId('player-vlc').addEventListener('click', async () => {
   if (!watching) return;
@@ -299,23 +371,27 @@ byId('player-vlc').addEventListener('click', async () => {
   if (await openLocal('open/' + session.file + '/vlc')) recordVisit(session.visitKey);
 });
 
-player.addEventListener('keydown', event => {
-  if (!watching || event.altKey || event.ctrlKey || event.metaKey ||
-      event.target.closest('input, select, textarea, [contenteditable]')) return;
+document.addEventListener('keydown', event => {
+  const target = event.target;
+  if (!watching || !player.open || event.altKey || event.ctrlKey || event.metaKey ||
+      event.isComposing || target.closest?.('select, textarea, input:not([type="range"]), [contenteditable]')) return;
   const {media, controls} = watching;
   const key = event.key.toLowerCase();
-  if (key === 'k' || (key === ' ' && !event.target.closest('button, a'))) {
+  if (key === 'k' || (key === ' ' && !target.closest?.('button, a, input'))) {
     if (media.paused) media.play().catch(() => {});
     else media.pause();
-  } else if (['j','l','arrowleft','arrowright'].includes(key) && Number.isFinite(media.duration)) {
-    const jump = key === 'j' || key === 'arrowleft' ? -10 : 10;
-    media.currentTime = Math.max(0, Math.min(media.currentTime + jump, media.duration));
+  } else if (key === 'j' || key === 'l' || key === 'arrowleft' || key === 'arrowright') {
+    if (key.startsWith('arrow') && target.matches?.('input[data-plyr="volume"]')) return;
+    seekVideo(key === 'j' || key === 'arrowleft' ? -10 : 10);
   } else if (/^[0-9]$/.test(key) && Number.isFinite(media.duration)) {
     media.currentTime = media.duration * Number(key) / 10;
+    showPlaybackFeedback(watching, Number(key) * 10 + '%');
   } else if (key === 'm') {
     media.muted = !media.muted;
+    showPlaybackFeedback(watching, media.muted ? 'Muted' : 'Sound on');
   } else if (key === 'arrowup' || key === 'arrowdown') {
     media.volume = Math.max(0, Math.min(1, media.volume + (key === 'arrowup' ? .1 : -.1)));
+    showPlaybackFeedback(watching, 'Volume ' + Math.round(media.volume * 100) + '%');
   } else if (key === 'c' && media.textTracks.length) {
     if (controls) controls.toggleCaptions();
     else {
@@ -325,16 +401,13 @@ player.addEventListener('keydown', event => {
   } else if (key === 'f') {
     if (controls) controls.fullscreen.toggle();
     else if (document.fullscreenElement) document.exitFullscreen()?.catch(() => {});
-    else media.requestFullscreen?.().catch(() => {});
-  } else if (key === '<' || key === '>') {
-    const speed = key === '>' ? speeds.find(n => n > media.playbackRate) : [...speeds].reverse().find(n => n < media.playbackRate);
-    if (speed !== undefined) {
-      if (controls) controls.speed = speed;
-      else media.playbackRate = speed;
-    }
+    else playerFrame.requestFullscreen?.().catch(() => {});
+  } else if (key === '<' || key === '>' || (event.shiftKey && ['Comma', 'Period'].includes(event.code))) {
+    changePlaybackSpeed(key === '>' || (key !== '<' && event.code === 'Period') ? 1 : -1);
   } else return;
   event.preventDefault();
-});
+  event.stopPropagation();
+}, {capture:true});
 
 window.addEventListener('pagehide', () => {
   if (watching) saveVideo(watching, true);
@@ -344,6 +417,8 @@ player.addEventListener('close', () => {
   if (!watching) return;
   const session = watching;
   watching = undefined;
+  clearTimeout(session.feedbackTimer);
+  byId('player-celebration').replaceChildren();
   activity?.sample();
   session.stopAmbient();
   saveVideo(session, true);
@@ -373,10 +448,14 @@ function recordVisit(key) {
   });
 }
 
-function action(link, title, primary = false) {
+function action(link, title, primary = false, step) {
   if (link.action === 'browse') return anchor(link.label, '#exercise/' + link.file);
   if (link.action === 'external') return anchor(link.label, link.url, false);
-  if (link.action === 'play') return button(link.label, () => play(link, title), primary ? 'primary' : '');
+  if (link.action === 'play') return button(link.label, () => play(link, title, step), primary ? 'primary' : '');
+  if (link.markdown && link.action !== 'view') return button(link.label, () => {
+    previewMarkdown(link.file, title);
+    recordVisit(link.visitKey);
+  }, primary ? 'primary' : '');
   if (link.action === 'vlc' || link.action === 'open') {
     const route = 'open/' + link.file + (link.action === 'vlc' ? '/vlc' : '');
     return button(link.label, async () => {
@@ -389,16 +468,16 @@ function action(link, title, primary = false) {
   return fileLink;
 }
 
-function actions(links, title, compact = false) {
+function actions(links, title, compact = false, step) {
   const wrapper = el('div', undefined, 'actions');
   if (!links.length) return wrapper;
   if (!compact) {
-    wrapper.append(...links.map(link => action(link, title)));
+    wrapper.append(...links.map(link => action(link, title, false, step)));
     return wrapper;
   }
   const [first, ...remaining] = links;
   const main = action(first.file !== undefined && first.action !== 'browse' ? {...first, label:'Open'} : first,
-                      title, true);
+                      title, true, step);
   main.title = first.action === 'play' ? 'Play in the guide' : first.label;
   wrapper.append(main);
   if (first.file === undefined || first.action === 'browse') return wrapper;
@@ -415,7 +494,7 @@ function actions(links, title, compact = false) {
   );
   if (remaining.length) {
     menu.append(el('hr'), ...remaining.map(link =>
-      action(link.action === 'play' ? {...link, activityKey:first.visitKey} : link, title)));
+      action(link.action === 'play' ? {...link, activityKey:first.visitKey} : link, title, false, step)));
   }
   menu.addEventListener('click', event => {
     if (event.target.closest('button, a')) more.open = false;
@@ -430,6 +509,8 @@ function trackCount(list) {
 }
 
 function updateProgress() {
+  byId('header-progress').hidden = !canSave;
+  byId('header-completed').textContent = completed.size.toLocaleString() + (completed.size === 1 ? ' item completed' : ' items completed');
   for (const [id, block] of courseBlocks) {
     const section = sections.get(id);
     const done = trackCount(section.steps);
@@ -438,6 +519,129 @@ function updateProgress() {
     block.progress.value = done;
     block.count.textContent = canSave ? done + '/' + section.steps.length : 'Unavailable';
     block.trigger.style.setProperty('--completed-width', done / block.progress.max * 100 + '%');
+  }
+}
+
+async function refreshHeaderStreak() {
+  if (!canSave || serverStopped) return;
+  const generation = ++streakRequest;
+  try {
+    const data = await request('activity');
+    if (generation === streakRequest) {
+      byId('header-streak').textContent = '✦ ' + data.currentStreak.toLocaleString() + '-day streak';
+    }
+  } catch {
+    // Progress remains usable when study activity is temporarily unavailable.
+  }
+}
+
+function unlockCompletionSound() {
+  try {
+    audio ||= new AudioContext();
+    audio.resume().catch(() => {});
+  } catch {
+    // The visual confirmation also works when audio is unavailable.
+  }
+}
+
+function playCompletionSound(level) {
+  if (audio?.state !== 'running') return;
+  const notes = level > 1 ? [523.25, 659.25, 783.99, 1046.5] :
+    level === 1 ? [587.33, 739.99, 880] : [659.25, 880];
+  const start = audio.currentTime;
+  notes.forEach((pitch, index) => {
+    const time = start + index * .075;
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.value = pitch;
+    gain.gain.setValueAtTime(.0001, time);
+    gain.gain.exponentialRampToValueAtTime(.095, time + .02);
+    gain.gain.exponentialRampToValueAtTime(.0001, time + .28);
+    oscillator.connect(gain).connect(audio.destination);
+    oscillator.start(time);
+    oscillator.stop(time + .29);
+  });
+}
+
+function celebrateCompletion({item, week}, row) {
+  const {section} = week;
+  const group = item.group || 'Study material';
+  const weekSteps = section.steps.filter(step => step.week === week);
+  const topicSteps = weekSteps.filter(step => (step.item.group || 'Study material') === group);
+  const programSteps = [...sections.values()].filter(course => course.program === section.program)
+    .flatMap(course => course.steps);
+  const milestones = [];
+  const done = list => list.length > 0 && trackCount(list) === list.length;
+  if (done(topicSteps) && topicSteps.length < weekSteps.length) milestones.push(group + ' complete');
+  if (done(weekSteps)) {
+    const {type, number} = weekLabel(week);
+    milestones.push(type ? type + ' ' + number + ' complete' : week.title + ' complete');
+  }
+  if (done(section.steps)) milestones.push(section.title + ' complete');
+  if (programSteps.length > section.steps.length && done(programSteps)) {
+    milestones.push(programTitles[section.program] + ' complete');
+  }
+  const level = done(section.steps) ? 2 : milestones.length ? 1 : 0;
+  playCompletionSound(level);
+
+  const notice = byId(player.open ? 'player-celebration' : 'celebration');
+  clearTimeout(celebrationTimer);
+  byId('celebration').replaceChildren();
+  byId('player-celebration').replaceChildren();
+  notice.dataset.level = level;
+  const mark = el('span', level ? '✦' : '✓', 'celebration-mark');
+  mark.setAttribute('aria-hidden', 'true');
+  const text = el('div');
+  text.append(el('strong', milestones.at(-1) || 'Item complete'));
+  text.append(el('span', [item.title, ...milestones.slice(0, -1)].join(' · ')));
+  notice.append(mark, text);
+  celebrationTimer = setTimeout(() => notice.replaceChildren(), level ? 6500 : 3500);
+  if (row && !reducedMotion.matches) {
+    row.animate([{outline:'2px solid var(--teal)', outlineOffset:'-2px'},
+                 {outline:'2px solid transparent', outlineOffset:'-2px'}], {duration:700});
+  }
+}
+
+function syncCompletion(id) {
+  const row = byId('step-' + id);
+  const checkbox = row?.querySelector('.study-step input');
+  if (checkbox) {
+    checkbox.checked = completed.has(id);
+    checkbox.disabled = !canSave || savingCompletions.has(id);
+    row.classList.toggle('completed', checkbox.checked);
+  }
+  updatePlayerCompletion();
+  return row;
+}
+
+async function setCompletion(id, next) {
+  const step = studySteps.get(id);
+  if (!canSave || !step || savingCompletions.has(id)) return;
+  rememberStep(step.week, step.item);
+  if (next) unlockCompletionSound();
+  savingCompletions.add(id);
+  const check = byId('step-' + id)?.querySelector('input');
+  if (check) check.disabled = true;
+  updatePlayerCompletion();
+  try {
+    await request('progress/' + id + '/' + (next ? 'complete' : 'incomplete'), {method:'POST'});
+    if (next) completed.add(id);
+    else completed.delete(id);
+    const row = syncCompletion(id);
+    updateProgress();
+    refreshHeaderStreak();
+    if (next) celebrateCompletion(step, row);
+    if (searchCompletion.value) render();
+  } catch (error) {
+    if (player.open) {
+      const context = byId('player-context');
+      context.textContent = error.message;
+      context.hidden = false;
+    } else note(error.message, true);
+  } finally {
+    savingCompletions.delete(id);
+    syncCompletion(id);
   }
 }
 
@@ -495,27 +699,10 @@ function studyRow(item, week) {
     const check = el('input');
     check.type = 'checkbox';
     check.checked = completed.has(item.id);
-    check.disabled = !canSave;
+    check.disabled = !canSave || savingCompletions.has(item.id);
     check.setAttribute('aria-label', 'Mark complete: ' + item.title);
     row.classList.toggle('completed', check.checked);
-    check.addEventListener('change', async () => {
-      rememberStep(week, item);
-      check.disabled = true;
-      const next = check.checked;
-      try {
-        await request('progress/' + item.id + '/' + (next ? 'complete' : 'incomplete'), {method:'POST'});
-        if (next) completed.add(item.id);
-        else completed.delete(item.id);
-        row.classList.toggle('completed', next);
-        updateProgress();
-        if (searchCompletion.value) render();
-      } catch (error) {
-        check.checked = completed.has(item.id);
-        note(error.message, true);
-      } finally {
-        check.disabled = false;
-      }
-    });
+    check.addEventListener('change', () => setCompletion(item.id, check.checked));
     label.append(check);
   }
   const title = el('span');
@@ -538,7 +725,7 @@ function studyRow(item, week) {
     if (event.target.closest('.actions button, .actions a')) rememberStep(week, item);
   });
   label.append(title);
-  row.append(label, actions(item.links, item.title, true));
+  row.append(label, actions(item.links, item.title, true, item));
   return row;
 }
 
@@ -620,7 +807,7 @@ function fileRow(entry, showPath = false) {
   if (showPath) name.append(el('span', entry.program + ' / ' + entry.relative, 'asset-path'));
   const links = entry.folder ? [{label:'Browse folder', action:'browse', file:entry.file},
                                 {label:'File manager', action:'open', file:entry.file}] :
-    [{label:'Open', action:'open', file:entry.file, visitKey:entry.visitKey},
+    [{label:'Open', action:'open', file:entry.file, visitKey:entry.visitKey, markdown:entry.markdown},
      {label:'View or download', action:'view', file:entry.file, visitKey:entry.visitKey}];
   applyVisited(row, entry.visitKey);
   row.append(name, actions(links, entry.name, !entry.folder));
@@ -1110,11 +1297,12 @@ byId('clear-filters').addEventListener('click', () => {
   refreshSearch();
 });
 document.addEventListener('keydown', event => {
+  if (player.open || chooser.open || previewDialog.open) return;
   if (event.key === 'Escape' && !searchForm.hidden) {
     if (byId('search-filters').open) byId('search-filters').open = false;
     else showSearch(false);
   }
-  if (event.key === '/' && !player.open && !chooser.open &&
+  if (event.key === '/' &&
       !event.target.closest('input, select, textarea, [contenteditable]') && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
     showSearch(true);
@@ -1167,7 +1355,9 @@ if (location.protocol === 'file:') {
     () => {
       const media = watching?.media;
       return media && !media.paused && !media.ended && !media.seeking && media.readyState >= 3 ? watching.course : null;
-    });
+    }, refreshHeaderStreak);
+  if (canSave) refreshHeaderStreak();
+  window.addEventListener('focus', refreshHeaderStreak);
 }).catch(error => {
   content.textContent = error.message;
 });

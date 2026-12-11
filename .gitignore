@@ -7,3 +7,4 @@
 *.sqlite3*
 __pycache__/
 .pytest_cache/
+/assets/markdown/node_modules/

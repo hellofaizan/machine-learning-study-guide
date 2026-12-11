@@ -19,7 +19,7 @@ import sys
 from threading import Lock, Thread
 from time import sleep
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import urlopen
 import webbrowser
 
@@ -73,9 +73,10 @@ ML_LAB_ARCHIVE = "https://github.com/mohadeseh-ghafoori/Coursera-Machine-Learnin
 ASSETS = {
     "assets/guide.css", "assets/guide.js", "assets/activity.js", "assets/guide-icon.png", "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
     "assets/plyr/plyr.svg", "assets/plyr/blank.mp4",
+    "assets/markdown/renderer.js", "assets/markdown-viewer.js",
 }
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-       "connect-src 'self'; media-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'")
+       "connect-src 'self'; media-src 'self'; img-src 'self' data: https:; base-uri 'none'; frame-ancestors 'none'")
 VIDEO_SUFFIX = {".mp4", ".m4v"}
 READING_SUFFIX = {".html", ".pdf", ".txt", ".pptx", ".doc"}
 MARKDOWN_SUFFIX = {".md", ".markdown"}
@@ -214,8 +215,10 @@ class Library:
             self.files.append(index_key)
         link = dict(label=label, action=action, file=self.file_ids[index_key])
         if location.is_file():
-            if action == "view" and location.suffix.lower() in MARKDOWN_SUFFIX:
-                link["action"] = "open"
+            if location.suffix.lower() in MARKDOWN_SUFFIX:
+                link["markdown"] = True
+                if action == "view":
+                    link["action"] = "open"
             file_key = hashlib.sha256(f"{root.name}/{relative}".encode()).hexdigest()[:24]
             self.visit_keys.add(file_key)
             link["visitKey"] = file_key
@@ -231,6 +234,20 @@ class Library:
         current = path.resolve(strict=True)
         current.relative_to(root.resolve())
         return current
+
+    def markdown_path(self, index, relative=None):
+        source = self.path(index)
+        if not source.is_file() or source.suffix.lower() not in MARKDOWN_SUFFIX:
+            raise FileNotFoundError
+        root = self.files[index][0].resolve()
+        requested = source if relative is None else root / relative
+        parts = requested.relative_to(root).parts
+        if any(part.startswith(".") for part in parts):
+            raise FileNotFoundError
+        path = requested.resolve(strict=True)
+        if not path.is_file() or any(part.startswith(".") for part in path.relative_to(root).parts):
+            raise FileNotFoundError
+        return path, root
 
     def add(self, key, name, tier, description, units, root, links=(), source=None):
         self.course_ids.add(key)
@@ -754,6 +771,8 @@ def handler_for(library, page, token, host):
                     return self.send_json(200, {"name": path.name, "apps": apps})
                 except (OSError, ValueError):
                     return self.send_error(404)
+            if route and route.startswith(("markdown/", "markdown-file/")):
+                return self.serve_markdown(route)
             match = re.fullmatch(r"(file|captions)/(\d{1,6})", route or "")
             if not match:
                 return self.send_error(404)
@@ -766,6 +785,29 @@ def handler_for(library, page, token, host):
                 pass
             except (OSError, ValueError):
                 self.send_error(404)
+
+        def serve_markdown(self, route):
+            request = urlsplit(route)
+            match = re.fullmatch(r"(markdown|markdown-file)/(\d{1,6})", request.path)
+            if not match:
+                return self.send_error(404)
+            relative = parse_qs(request.query, keep_blank_values=True).get("path", [None])[0]
+            try:
+                path, root = library.markdown_path(int(match[2]), relative)
+                if match[1] == "markdown-file":
+                    return self.send_file(path)
+                if path.suffix.lower() not in MARKDOWN_SUFFIX:
+                    return self.send_error(404)
+                with path.open("rb") as stream:
+                    source = stream.read(2 * 1024 * 1024 + 1)
+                if len(source) > 2 * 1024 * 1024:
+                    return self.send_json(413, {"message": "This Markdown file exceeds the 2 MB preview limit."})
+                return self.send_json(200, {"name": path.name, "relative": path.relative_to(root).as_posix(),
+                                            "source": source.decode("utf-8-sig", errors="replace")})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except (OSError, ValueError):
+                return self.send_error(404)
 
         do_HEAD = do_GET
 

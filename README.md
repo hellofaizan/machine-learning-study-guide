@@ -81,7 +81,11 @@ Official sources
 
 Click the search icon in the header or press `/`. Use **Filters** to combine course, subsection, completion status, and material type. Open a program in the sidebar to reveal course titles and their progress meters. Opening an item marks it visited. The checkbox records completion. The theme button remembers your light or dark mode choice.
 
-The progress dashboard shows active time, viewing time, streaks, and completed work. **Daily activity** supports 7-day, 30-day, and all-time views, including cumulative completions. Lesson time stops after two minutes without input. Playback time counts while a video plays in the focused guide.
+In a video, press **←** or **→** to seek 10 seconds and **Shift+,** or **Shift+.** to change playback speed. The player shows each jump and the current speed. You can mark the lesson complete directly in the player.
+
+Markdown opens in the guide, including local images, tables, checklists, footnotes, and math. Use **Open with** to edit the original file in another app.
+
+The header shows your current study streak and completed item count. A day counts toward the streak when you record study time or complete an item. The progress dashboard shows active time, viewing time, streaks, and completed work. **Daily activity** supports 7-day, 30-day, and all-time views, including cumulative completions. Lesson time stops after two minutes without input. Playback time counts while a video plays in the focused guide.
 
 ## Development
 

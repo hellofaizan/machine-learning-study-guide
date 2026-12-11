@@ -14,7 +14,9 @@
 | `assets/guide.css` | Layout, typography, course meters, and responsive styles |
 | `download_courses.py` | Pinned public downloads, resumable cache, validated archive import, and offline coverage |
 
-Plyr is bundled under `assets/plyr` with its license. The app serves only allowlisted UI assets and registered course paths. Browser dependencies are local.
+Plyr is bundled under `assets/plyr` with its license. The Markdown viewer uses the packages in `assets/markdown/package-lock.json`. From its folder, run `npm ci` and `npm run build` to regenerate the checked-in renderer. Browser dependencies are local.
+
+The app serves allowlisted UI assets and registered course files. A registered Markdown file can also resolve related files within its course directory. The viewer sanitizes HTML before rendering it.
 
 ## State and routes
 

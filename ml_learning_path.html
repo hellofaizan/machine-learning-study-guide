@@ -34,6 +34,10 @@
       <svg class="icon" aria-hidden="true"><use href="#icon-moon"/></svg>
     </button>
   </div>
+  <div class="header-progress" id="header-progress" hidden>
+    <span id="header-streak" title="Consecutive days with study activity or a completion"></span>
+    <span id="header-completed" aria-live="polite"></span>
+  </div>
   <form id="global-search" class="searchbar" role="search" aria-label="Search all courses" hidden>
     <label class="search-field">
       <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
@@ -60,6 +64,7 @@
     <div id="content" tabindex="-1"><p>Loading courses…</p></div>
   </main>
 </div>
+<div id="celebration" class="celebration" role="status"></div>
 <div id="status" class="status" role="status"></div>
 <dialog id="app-chooser" aria-labelledby="chooser-title" aria-describedby="chooser-file">
   <div class="dialog-head">
@@ -70,17 +75,40 @@
   <p id="chooser-error" class="dialog-error" role="alert"></p>
   <div class="app-list" id="chooser-apps"></div>
 </dialog>
+<dialog id="markdown-viewer" aria-labelledby="markdown-title">
+  <div class="dialog-head">
+    <h2 id="markdown-title"></h2>
+    <div class="markdown-actions">
+      <button type="button" id="markdown-back" hidden>Back</button>
+      <a target="_blank" rel="noopener noreferrer">Raw file</a>
+      <form method="dialog"><button autofocus>Close</button></form>
+    </div>
+  </div>
+  <article class="markdown-body" tabindex="0" aria-label="Markdown document"></article>
+</dialog>
 <dialog id="player" aria-labelledby="playing">
   <div class="player-header">
     <div><h2 id="playing"></h2><p id="player-context" role="status" hidden></p></div>
     <div class="player-actions">
+      <button id="player-complete" type="button" hidden>Mark complete</button>
       <button id="player-vlc" type="button">Open in VLC</button>
       <form method="dialog"><button autofocus>Close</button></form>
     </div>
   </div>
   <div id="player-frame"></div>
+  <div class="player-shortcuts" aria-label="Playback shortcuts">
+    <button id="seek-back" type="button" title="Rewind (← or J)">↶ 10s</button>
+    <div class="player-rate" role="group" aria-label="Playback speed">
+      <button id="speed-down" type="button" title="Slower (Shift+,)" aria-label="Slower">−</button>
+      <span id="playback-rate" aria-label="Current playback speed">1×</span>
+      <button id="speed-up" type="button" title="Faster (Shift+.)" aria-label="Faster">+</button>
+    </div>
+    <button id="seek-forward" type="button" title="Skip ahead (→ or L)">10s ↷</button>
+  </div>
+  <div id="player-celebration" class="celebration" role="status"></div>
 </dialog>
 <script src="assets/plyr/plyr.min.js"></script>
+<script src="assets/markdown-viewer.js"></script>
 <script src="assets/activity.js"></script>
 <script src="assets/guide.js"></script>
 </body>

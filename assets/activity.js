@@ -1,9 +1,10 @@
 // Count focused study time locally. Report cumulative seconds so retries are safe.
 class StudyActivity {
-  constructor(request, currentCourse, currentVideo) {
+  constructor(request, currentCourse, currentVideo, activitySaved) {
     this.request = request;
     this.currentCourse = currentCourse;
     this.currentVideo = currentVideo;
+    this.activitySaved = activitySaved;
     this.session = crypto.randomUUID().replaceAll('-', '');
     this.buckets = new Map();
     this.lastInput = this.lastSample = performance.now();
@@ -54,21 +55,25 @@ class StudyActivity {
 
   async upload() {
     this.nextUpload = performance.now() + 15000;
-    await Promise.all([...this.buckets.values()].map(async entry => {
+    const results = await Promise.all([...this.buckets.values()].map(async entry => {
       const {day, course} = entry;
       const reading = Math.floor(entry.reading / 1000);
       const video = Math.floor(entry.video / 1000);
       const total = reading + '/' + video;
-      if ((!reading && !video) || entry.sent === total) return;
+      if ((!reading && !video) || entry.sent === total) return false;
+      const firstUpload = !entry.sent;
       entry.sent = total;
       try {
         await this.request('activity', {
           method:'POST', keepalive:true, headers:{'Content-Type':'application/json'},
           body:JSON.stringify({session:this.session, day, course, reading, video}),
         });
+        return firstUpload;
       } catch {
         if (entry.sent === total) entry.sent = '';
+        return false;
       }
     }));
+    if (results.some(Boolean)) this.activitySaved?.();
   }
 }

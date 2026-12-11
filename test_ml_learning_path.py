@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 import ml_learning_path as guide
@@ -343,6 +343,41 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual((stats["reading"], stats["video"]), (92, 10))
         self.assertEqual(stats["days"][-1]["seconds"], 102)
         self.assertEqual(stats["currentStreak"], 1)
+
+    def test_markdown_preview_and_relative_assets_stay_inside_course(self):
+        course = self.root / "course"
+        notes = course / "notes"
+        notes.mkdir(parents=True)
+        source = notes / "lesson.md"
+        source.write_text("# Lesson\n\n![Plot](../plot%20one.png)", encoding="utf-8")
+        (course / "plot one.png").write_bytes(b"PNG")
+        (course / "linked.markdown").write_text("# Linked", encoding="utf-8")
+        outside = self.root / "outside.png"
+        outside.write_bytes(b"outside")
+        (course / "escape.png").symlink_to(outside)
+        hidden = course / ".private"
+        hidden.mkdir()
+        (hidden / "plot.png").write_bytes(b"private")
+        (course / "hidden.png").symlink_to(hidden / "plot.png")
+        link = self.library.link(course, source, "Lesson")
+        self.assertTrue(link["markdown"])
+        index = link["file"]
+        status, _, payload = self.request(f"markdown/{index}")
+        self.assertEqual(status, 200)
+        preview = json.loads(payload)
+        self.assertEqual(preview["relative"], "notes/lesson.md")
+        self.assertIn("../plot%20one.png", preview["source"])
+
+        def related(kind, path):
+            return self.request(f"{kind}/{index}?" + urlencode({"path": path}))
+
+        self.assertEqual(related("markdown-file", "plot one.png")[2], b"PNG")
+        self.assertEqual(json.loads(related("markdown", "linked.markdown")[2])["source"], "# Linked")
+        self.assertEqual(related("markdown", "plot one.png")[0], 404)
+        self.assertEqual(self.request(f"markdown/{self.video}")[0], 404)
+        for path in ("../outside.png", str(outside), "escape.png", "hidden.png", ".private/plot.png"):
+            with self.subTest(path=path):
+                self.assertEqual(related("markdown-file", path)[0], 404)
 
     def test_markdown_opens_in_obsidian_by_default(self):
         path = self.root / "class notes.md"
