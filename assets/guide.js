@@ -234,21 +234,29 @@ function sampleAmbient(media) {
   };
 }
 
-function showPlaybackFeedback(session, label) {
+function showPlaybackFeedback(session, label, side = 'center') {
   clearTimeout(session.feedbackTimer);
   session.hud.textContent = label;
+  session.hud.dataset.side = side;
   session.hud.classList.add('visible');
-  session.feedbackTimer = setTimeout(() => session.hud.classList.remove('visible'), 900);
+  session.feedbackTimer = setTimeout(() => session.hud.classList.remove('visible'), 1250);
 }
 
 function seekVideo(seconds) {
   const session = watching;
-  if (!session || !Number.isFinite(session.media.duration)) return;
+  if (!session) return;
   const {media} = session;
+  const side = seconds < 0 ? 'left' : 'right';
+  if (media.error) return;
+  if (!Number.isFinite(media.duration)) {
+    session.pendingSeek += seconds;
+    showPlaybackFeedback(session, session.pendingSeek ? 'Seek queued' : 'Seek canceled', side);
+    return;
+  }
   const before = media.currentTime;
   const target = Math.max(0, Math.min(before + seconds, media.duration));
   if (target === before) {
-    showPlaybackFeedback(session, seconds < 0 ? 'Start of video' : 'End of video');
+    showPlaybackFeedback(session, seconds < 0 ? 'Start of video' : 'End of video', side);
     return;
   }
   media.currentTime = target;
@@ -259,7 +267,7 @@ function seekVideo(seconds) {
   session.lastSeek = now;
   const total = session.seekTotal;
   showPlaybackFeedback(session, (total < 0 ? '↶ −' : '↷ +') +
-    Number(Math.abs(total).toFixed(1)) + 's');
+    Number(Math.abs(total).toFixed(1)) + 's', side);
 }
 
 function changePlaybackSpeed(direction) {
@@ -267,9 +275,8 @@ function changePlaybackSpeed(direction) {
   if (!session) return;
   const current = session.media.playbackRate;
   const speed = direction > 0 ? speeds.find(n => n > current) : speeds.findLast(n => n < current);
-  if (speed === undefined) showPlaybackFeedback(session, current + '× speed');
-  else if (session.controls) session.controls.speed = speed;
-  else session.media.playbackRate = speed;
+  if (speed !== undefined) session.media.playbackRate = speed;
+  showPlaybackFeedback(session, session.media.playbackRate + '× speed');
 }
 
 function updatePlayerCompletion() {
@@ -281,6 +288,7 @@ function updatePlayerCompletion() {
 }
 
 function play(link, title, step) {
+  if (watching) closePlayback();
   const media = el('video');
   media.id = 'video';
   media.controls = true;
@@ -292,7 +300,7 @@ function play(link, title, step) {
   const hud = el('div', '', 'playback-feedback');
   hud.setAttribute('role', 'status');
   const session = {media, hud, step, key:link.resumeKey, visitKey:link.visitKey, file:link.file,
-                   course:link.course, saved, restored:false, abort, controls:null,
+                   course:link.course, saved, restored:false, pendingSeek:0, abort, controls:null,
                    stopAmbient:sampleAmbient(media)};
   watching = session;
   updatePlayerCompletion();
@@ -317,6 +325,8 @@ function play(link, title, step) {
       playerContext.hidden = false;
     }
     session.restored = true;
+    if (session.pendingSeek) seekVideo(session.pendingSeek);
+    session.pendingSeek = 0;
   }, {...options, once:true});
   media.addEventListener('timeupdate', () => saveVideo(session), options);
   media.addEventListener('ratechange', () => {
@@ -333,11 +343,12 @@ function play(link, title, step) {
   media.addEventListener('error', () => {
     playerContext.textContent = 'This video could not play in the guide. Open it in VLC.';
     playerContext.hidden = false;
+    session.hud.classList.remove('visible');
   }, options);
   playerFrame.replaceChildren(media);
   media.src = 'file/' + link.file;
   player.showModal();
-  recordVisit(link.activityKey || link.visitKey);
+  playerFrame.focus({preventScroll:true});
   if (window.Plyr) {
     try {
       session.controls = new window.Plyr(media, {
@@ -352,6 +363,7 @@ function play(link, title, step) {
     }
   }
   (media.closest('.plyr') || playerFrame).append(hud);
+  recordVisit(link.activityKey || link.visitKey);
   media.play().catch(() => {});
 }
 
@@ -371,17 +383,28 @@ byId('player-vlc').addEventListener('click', async () => {
   if (await openLocal('open/' + session.file + '/vlc')) recordVisit(session.visitKey);
 });
 
-document.addEventListener('keydown', event => {
+window.addEventListener('keydown', event => {
   const target = event.target;
   if (!watching || !player.open || event.altKey || event.ctrlKey || event.metaKey ||
       event.isComposing || target.closest?.('select, textarea, input:not([type="range"]), [contenteditable]')) return;
   const {media, controls} = watching;
   const key = event.key.toLowerCase();
+  const inSettings = target.closest?.('.plyr__menu__container');
+  if (inSettings && key.startsWith('arrow')) return;
+  if (key === 'escape') {
+    const settings = playerFrame.querySelector('button[data-plyr="settings"][aria-expanded="true"]');
+    if (settings) {
+      event.preventDefault();
+      if (!inSettings) settings.click();
+    }
+    return;
+  }
+  if (target.matches?.('input[data-plyr="volume"]') && key.startsWith('arrow')) return;
   if (key === 'k' || (key === ' ' && !target.closest?.('button, a, input'))) {
+    if (event.repeat) return event.preventDefault();
     if (media.paused) media.play().catch(() => {});
     else media.pause();
   } else if (key === 'j' || key === 'l' || key === 'arrowleft' || key === 'arrowright') {
-    if (key.startsWith('arrow') && target.matches?.('input[data-plyr="volume"]')) return;
     seekVideo(key === 'j' || key === 'arrowleft' ? -10 : 10);
   } else if (/^[0-9]$/.test(key) && Number.isFinite(media.duration)) {
     media.currentTime = media.duration * Number(key) / 10;
@@ -407,13 +430,14 @@ document.addEventListener('keydown', event => {
   } else return;
   event.preventDefault();
   event.stopPropagation();
+  activity?.interact();
 }, {capture:true});
 
 window.addEventListener('pagehide', () => {
   if (watching) saveVideo(watching, true);
 });
 
-player.addEventListener('close', () => {
+function closePlayback() {
   if (!watching) return;
   const session = watching;
   watching = undefined;
@@ -428,6 +452,10 @@ player.addEventListener('close', () => {
   session.media.removeAttribute('src');
   session.media.load();
   playerFrame.replaceChildren();
+}
+
+player.addEventListener('close', () => {
+  if (!player.open) closePlayback();
 });
 
 function applyVisited(row, key) {
@@ -537,8 +565,10 @@ async function refreshHeaderStreak() {
 
 function unlockCompletionSound() {
   try {
-    audio ||= new AudioContext();
-    audio.resume().catch(() => {});
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) return;
+    audio ||= new Context();
+    return audio.resume().catch(() => {});
   } catch {
     // The visual confirmation also works when audio is unavailable.
   }
@@ -546,8 +576,12 @@ function unlockCompletionSound() {
 
 function playCompletionSound(level) {
   if (audio?.state !== 'running') return;
-  const notes = level > 1 ? [523.25, 659.25, 783.99, 1046.5] :
-    level === 1 ? [587.33, 739.99, 880] : [659.25, 880];
+  const notes = [
+    [659.25, 880],
+    [587.33, 739.99, 880],
+    [523.25, 659.25, 783.99, 1046.5],
+    [523.25, 659.25, 783.99, 987.77, 1046.5],
+  ][level];
   const start = audio.currentTime;
   notes.forEach((pitch, index) => {
     const time = start + index * .075;
@@ -564,7 +598,7 @@ function playCompletionSound(level) {
   });
 }
 
-function celebrateCompletion({item, week}, row) {
+function celebrateCompletion({item, week}, row, soundReady) {
   const {section} = week;
   const group = item.group || 'Study material';
   const weekSteps = section.steps.filter(step => step.week === week);
@@ -578,12 +612,14 @@ function celebrateCompletion({item, week}, row) {
     const {type, number} = weekLabel(week);
     milestones.push(type ? type + ' ' + number + ' complete' : week.title + ' complete');
   }
-  if (done(section.steps)) milestones.push(section.title + ' complete');
-  if (programSteps.length > section.steps.length && done(programSteps)) {
+  const courseDone = done(section.steps);
+  const programDone = programSteps.length > section.steps.length && done(programSteps);
+  if (courseDone) milestones.push(section.title + ' complete');
+  if (programDone) {
     milestones.push(programTitles[section.program] + ' complete');
   }
-  const level = done(section.steps) ? 2 : milestones.length ? 1 : 0;
-  playCompletionSound(level);
+  const level = programDone ? 3 : courseDone ? 2 : milestones.length ? 1 : 0;
+  soundReady?.then(() => playCompletionSound(level));
 
   const notice = byId(player.open ? 'player-celebration' : 'celebration');
   clearTimeout(celebrationTimer);
@@ -619,7 +655,7 @@ async function setCompletion(id, next) {
   const step = studySteps.get(id);
   if (!canSave || !step || savingCompletions.has(id)) return;
   rememberStep(step.week, step.item);
-  if (next) unlockCompletionSound();
+  const soundReady = next ? unlockCompletionSound() : undefined;
   savingCompletions.add(id);
   const check = byId('step-' + id)?.querySelector('input');
   if (check) check.disabled = true;
@@ -631,7 +667,7 @@ async function setCompletion(id, next) {
     const row = syncCompletion(id);
     updateProgress();
     refreshHeaderStreak();
-    if (next) celebrateCompletion(step, row);
+    if (next) celebrateCompletion(step, row, soundReady);
     if (searchCompletion.value) render();
   } catch (error) {
     if (player.open) {

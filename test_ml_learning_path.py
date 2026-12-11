@@ -242,7 +242,7 @@ class HTTPTests(unittest.TestCase):
         for asset, mime in (("assets/plyr/plyr.min.js", "javascript"),
                             ("assets/plyr/plyr.css", "text/css"),
                             ("assets/plyr/plyr.svg", "image/svg+xml"),
-                            ("assets/guide-icon.png", "image/png")):
+                            ("assets/guide-icon.svg", "image/svg+xml")):
             with self.subTest(asset=asset):
                 status, headers, content = self.request(asset)
                 self.assertEqual(status, 200)
@@ -430,13 +430,29 @@ class HTTPTests(unittest.TestCase):
         exercise.mkdir(parents=True)
         notebook = exercise / "notes.ipynb"
         notebook.write_text("{}")
+        markdown = exercise / "guide.markdown"
+        markdown.write_text("# Exercise guide\n\n![Plot](plot.png)")
+        image = exercise / "plot.png"
+        image.write_bytes(b"PNG")
         library = guide.Library(self.root, defer_exercises=True)
         original = list(library.files)
         self.assertEqual(library.exercise_files, [])
         library.ensure_exercises()
         library.ensure_exercises()
         self.assertEqual(library.files[:len(original)], original)
-        self.assertEqual([library.path(entry["file"]) for entry in library.exercise_files], [notebook])
+        files = {library.path(entry["file"]): entry for entry in library.exercise_files}
+        self.assertEqual(set(files), {notebook, markdown, image})
+        with local_server(library) as (_, origin):
+            base = origin + "/test/"
+            with urlopen(base + "exercises/index") as response:
+                indexed = {entry["name"]: entry for entry in json.load(response)}
+            with urlopen(base + f"exercises/{files[markdown]['parent']}") as response:
+                listed = {entry["name"]: entry for entry in json.load(response)["entries"]}
+            self.assertTrue(indexed[markdown.name]["markdown"])
+            self.assertTrue(listed[markdown.name]["markdown"])
+            self.assertNotIn("markdown", listed[notebook.name])
+            with urlopen(base + f"markdown-file/{files[markdown]['file']}?path=exercise/plot.png") as response:
+                self.assertEqual(response.read(), b"PNG")
 
 
 class DesktopTests(unittest.TestCase):
@@ -453,7 +469,7 @@ class DesktopTests(unittest.TestCase):
             self.assertIn(str(guide.HERE / "ml_learning_path.py"), target.read_text())
             self.assertIn("[Desktop Action StopServer]", target.read_text())
             self.assertIn("--stop", target.read_text())
-            self.assertIn("Icon=" + str(guide.HERE / "assets/guide-icon.png"), target.read_text())
+            self.assertIn("Icon=" + str(guide.HERE / "assets/guide-icon.svg"), target.read_text())
 
     def test_repeated_launch_reuses_running_page(self):
         library = guide.Library(CATALOG_ROOT)

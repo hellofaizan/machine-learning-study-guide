@@ -71,7 +71,7 @@ ML_OPTIONAL_LABS = {
 }
 ML_LAB_ARCHIVE = "https://github.com/mohadeseh-ghafoori/Coursera-Machine-Learning-Specialization"
 ASSETS = {
-    "assets/guide.css", "assets/guide.js", "assets/activity.js", "assets/guide-icon.png", "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
+    "assets/guide.css", "assets/guide.js", "assets/activity.js", "assets/guide-icon.svg", "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
     "assets/plyr/plyr.svg", "assets/plyr/blank.mp4",
     "assets/markdown/renderer.js", "assets/markdown-viewer.js",
 }
@@ -183,6 +183,8 @@ class Library:
                         entries.append(entry)
                         if not entries_are_folders:
                             entry["visitKey"] = link["visitKey"]
+                            if link.get("markdown"):
+                                entry["markdown"] = True
                 crumbs = [{"name": name, "file": base_id}]
                 for parent in reversed(folder.relative_to(base).parents):
                     if not parent.parts:
@@ -911,7 +913,7 @@ def desktop_entry(root=DEFAULT_ROOT):
     return ("[Desktop Entry]\nType=Application\nName=Machine Learning Study Guide\n"
             "Comment=Open your ML and deep learning courses and exercises\n"
             f"Exec={command}\n"
-            f"Icon={HERE / 'assets/guide-icon.png'}\nTerminal=false\nCategories=Education;\n"
+            f"Icon={HERE / 'assets/guide-icon.svg'}\nTerminal=false\nCategories=Education;\n"
             "Keywords=Python;Coursera;Deep Learning;fast.ai;Study;\n"
             "Actions=StopServer;\n\n[Desktop Action StopServer]\nName=Stop server\n"
             f"Exec={command} --stop\n")

@@ -1,21 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
-    <linearGradient id="sky" x2="1" y2="1">
-      <stop stop-color="#273b52"/>
-      <stop offset="1" stop-color="#102622"/>
+    <linearGradient id="night" x2="1" y2="1">
+      <stop stop-color="#284561"/>
+      <stop offset="1" stop-color="#121b38"/>
     </linearGradient>
-    <linearGradient id="leaf" x2="1" y2="1">
-      <stop stop-color="#e3fcce"/>
-      <stop offset="1" stop-color="#6dd5b2"/>
+    <linearGradient id="pages" x2="0" y2="1">
+      <stop stop-color="#bff5e4"/>
+      <stop offset="1" stop-color="#5db8b5"/>
     </linearGradient>
+    <radialGradient id="sun" cx=".4" cy=".35" r=".66">
+      <stop stop-color="#fff1b5"/>
+      <stop offset="1" stop-color="#f0aa81"/>
+    </radialGradient>
   </defs>
-  <rect x="5" y="5" width="118" height="118" rx="31" fill="url(#sky)" stroke="#73ab9a" stroke-width="2"/>
-  <circle cx="64" cy="64" r="44" fill="none" stroke="#bcf7df" stroke-opacity=".17"/>
-  <path d="M22 93c20-22 43-34 75-39M34 104c14-11 28-17 48-20" fill="none" stroke="#b2ebd2" stroke-opacity=".38" stroke-linecap="round" stroke-width="2"/>
-  <path d="M64 96V67m0 13C45 78 35 68 34 50c19 1 29 11 30 30Zm0-12c1-20 11-32 30-37 2 21-10 34-30 37Z" fill="url(#leaf)" stroke="#d9f5c9" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
-  <path d="M64 69l15-20M64 80 48 64" stroke="#366f60" stroke-width="2" fill="none" stroke-linecap="round"/>
-  <path d="M47 25c0 8 3 11 10 11-7 0-10 4-10 11 0-7-4-11-11-11 7 0 11-3 11-11Z" fill="#ffda92"/>
-  <circle cx="28" cy="58" r="2" fill="#e1f7e7"/>
-  <circle cx="93" cy="81" r="2" fill="#ffda92"/>
-  <circle cx="103" cy="42" r="1.5" fill="#e1f7e7"/>
+  <rect x="5" y="5" width="118" height="118" rx="30" fill="url(#night)" stroke="#7597a9" stroke-width="2"/>
+  <circle cx="64" cy="48" r="23" fill="url(#sun)"/>
+  <path d="M24 65c15-3 28 1 40 12 12-11 25-15 40-12v28c-15-3-29 1-40 11-11-10-25-14-40-11z"
+        fill="#2b5265" stroke="#70a1af" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M28 60c13-2 25 2 36 12 11-10 23-14 36-12v25c-13-2-25 2-36 12-11-10-23-14-36-12z"
+        fill="url(#pages)" stroke="#ddf8ed" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M64 74v22m-26-24c6 0 11 2 17 6m18 8c6-4 11-6 17-6"
+        fill="none" stroke="#3a7684" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="m37 31 2 5 5 2-5 2-2 5-2-5-5-2 5-2zm56 10 1.5 4.5L99 47l-4.5 1.5L93 53l-1.5-4.5L87 47l4.5-1.5z"
+        fill="#e2f7ff"/>
+  <circle cx="84" cy="25" r="2" fill="#f2cfab"/>
 </svg>

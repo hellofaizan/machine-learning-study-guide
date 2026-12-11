@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Machine Learning Study Guide</title>
-<link rel="icon" type="image/png" href="assets/guide-icon.png">
+<link rel="icon" type="image/svg+xml" href="assets/guide-icon.svg">
 <link rel="stylesheet" href="assets/plyr/plyr.css">
 <link rel="stylesheet" href="assets/guide.css">
 </head>
@@ -20,7 +20,7 @@
 </svg>
 <a href="#content" class="skip">Skip to course content</a>
 <header><div class="header-inner">
-  <div class="brand-title"><img src="assets/guide-icon.png" alt="" width="48" height="48">
+  <div class="brand-title"><img src="assets/guide-icon.svg" alt="" width="48" height="48">
     <h1>Machine Learning Study Guide</h1>
   </div>
   <div class="guide-nav" role="navigation" aria-label="Guide pages">
@@ -92,18 +92,18 @@
     <div class="player-actions">
       <button id="player-complete" type="button" hidden>Mark complete</button>
       <button id="player-vlc" type="button">Open in VLC</button>
-      <form method="dialog"><button autofocus>Close</button></form>
+      <form method="dialog"><button>Close</button></form>
     </div>
   </div>
-  <div id="player-frame"></div>
+  <div id="player-frame" tabindex="-1" role="group" aria-label="Video playback" autofocus></div>
   <div class="player-shortcuts" aria-label="Playback shortcuts">
-    <button id="seek-back" type="button" title="Rewind (← or J)">↶ 10s</button>
+    <button id="seek-back" type="button" title="Rewind (← or J)" aria-keyshortcuts="ArrowLeft J">↶ 10s</button>
     <div class="player-rate" role="group" aria-label="Playback speed">
-      <button id="speed-down" type="button" title="Slower (Shift+,)" aria-label="Slower">−</button>
+      <button id="speed-down" type="button" title="Slower (Shift+,)" aria-label="Slower" aria-keyshortcuts="Shift+,">−</button>
       <span id="playback-rate" aria-label="Current playback speed">1×</span>
-      <button id="speed-up" type="button" title="Faster (Shift+.)" aria-label="Faster">+</button>
+      <button id="speed-up" type="button" title="Faster (Shift+.)" aria-label="Faster" aria-keyshortcuts="Shift+.">+</button>
     </div>
-    <button id="seek-forward" type="button" title="Skip ahead (→ or L)">10s ↷</button>
+    <button id="seek-forward" type="button" title="Skip ahead (→ or L)" aria-keyshortcuts="ArrowRight L">10s ↷</button>
   </div>
   <div id="player-celebration" class="celebration" role="status"></div>
 </dialog>

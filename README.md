@@ -1,4 +1,4 @@
-<img src="assets/guide-icon.png" alt="" width="72">
+<img src="assets/guide-icon.svg" alt="" width="72">
 
 # Machine Learning Study Guide
 
@@ -81,9 +81,9 @@ Official sources
 
 Click the search icon in the header or press `/`. Use **Filters** to combine course, subsection, completion status, and material type. Open a program in the sidebar to reveal course titles and their progress meters. Opening an item marks it visited. The checkbox records completion. The theme button remembers your light or dark mode choice.
 
-In a video, press **←** or **→** to seek 10 seconds and **Shift+,** or **Shift+.** to change playback speed. The player shows each jump and the current speed. You can mark the lesson complete directly in the player.
+In a video, press **←** or **→** to seek 10 seconds and **Shift+,** or **Shift+.** to change playback speed. These shortcuts work as soon as the player opens. A seek entered while the video loads runs as soon as its duration is ready. The player shows the jump and the current speed, and you can mark the lesson complete from the player.
 
-Markdown opens in the guide, including local images, tables, checklists, footnotes, and math. Use **Open with** to edit the original file in another app.
+Markdown opens in the guide from lessons, exercise folders, and search results. Previews support images relative to the file, linked notes, tables, checklists, footnotes, and math. Use **Open with** to edit the original file in another app.
 
 The header shows your current study streak and completed item count. A day counts toward the streak when you record study time or complete an item. The progress dashboard shows active time, viewing time, streaks, and completed work. **Daily activity** supports 7-day, 30-day, and all-time views, including cumulative completions. Lesson time stops after two minutes without input. Playback time counts while a video plays in the focused guide.
 

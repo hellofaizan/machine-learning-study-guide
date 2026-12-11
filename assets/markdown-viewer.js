@@ -23,23 +23,26 @@ function createMarkdownViewer(dialog, request) {
     } catch {
       return;
     }
-    body.querySelector('#' + CSS.escape('markdown-heading-' + id))?.scrollIntoView({block:'start'});
+    const section = body.querySelector('#' + CSS.escape('markdown-heading-' + id));
+    if (section) section.scrollIntoView({block:'start'});
   }
 
   function prepare(fragment, entry, relative) {
     const used = new Set();
-    for (const node of fragment.querySelectorAll('[id], h1, h2, h3, h4, h5, h6')) {
-      const base = node.id || slug(node.textContent) || 'section';
+    for (const node of fragment.querySelectorAll('[id], a[name], h1, h2, h3, h4, h5, h6')) {
+      const base = node.id || node.getAttribute('name') || slug(node.textContent) || 'section';
       let id = base;
       for (let n = 1; used.has(id); n++) id = base + '-' + n;
       used.add(id);
       node.id = 'markdown-heading-' + id;
+      node.removeAttribute('name');
     }
     const virtualBase = new URL(relative.split('/').map(encodeURIComponent).join('/'), 'https://markdown.invalid/');
     for (const node of fragment.querySelectorAll('img[src], a[href]')) {
       const image = node.localName === 'img';
       const attr = image ? 'src' : 'href';
       const value = node.getAttribute(attr);
+      if (image) node.decoding = 'async';
       let url;
       try {
         url = new URL(value, virtualBase);
@@ -64,11 +67,14 @@ function createMarkdownViewer(dialog, request) {
       if (image) {
         node.src = localRoute('markdown-file', entry.file, path);
       } else if (/\.(?:md|markdown)$/i.test(path)) {
-        node.href = path === relative && url.hash ? url.hash : localRoute('markdown', entry.file, path) + url.hash;
+        node.href = localRoute('markdown-file', entry.file, path) + url.hash;
         node.addEventListener('click', event => {
+          if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
           event.preventDefault();
-          if (path === relative) scrollToSection(url.hash);
-          else {
+          if (path === relative) {
+            if (url.hash) scrollToSection(url.hash);
+            else body.scrollTop = 0;
+          } else {
             navigation.push({...entry, path:relative, scroll:body.scrollTop});
             load({file:entry.file, path, hash:url.hash, name:path.split('/').at(-1)});
           }
@@ -99,8 +105,8 @@ function createMarkdownViewer(dialog, request) {
       prepare(fragment, entry, data.relative);
       title.textContent = data.name;
       body.replaceChildren(fragment);
-      body.scrollTop = entry.scroll || 0;
-      if (entry.hash && !entry.scroll) scrollToSection(entry.hash);
+      body.scrollTop = entry.scroll ?? 0;
+      if (entry.hash && entry.scroll === undefined) scrollToSection(entry.hash);
     } catch (error) {
       if (!controller.signal.aborted) body.textContent = error.message;
     }
@@ -113,6 +119,7 @@ function createMarkdownViewer(dialog, request) {
     }
   });
   dialog.addEventListener('close', () => {
+    if (dialog.open) return;
     loading?.abort();
     body.replaceChildren();
   });
