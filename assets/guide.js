@@ -22,8 +22,6 @@ const previewMarkdown = createMarkdownViewer(previewDialog, request);
 const playerComplete = byId('player-complete');
 const chooser = byId('app-chooser');
 const dataDialog = byId('data-dialog');
-const bookmarks = byId('bookmarks');
-const bookmarkSummary = bookmarks.querySelector('summary');
 const kinds = {Video:['▶','Lecture'], Notebook:['◇','Lab'], Quiz:['?','Quiz'],
   Assignment:['✎','Assignment'], Reference:['≡','Reading'], Slides:['≡','Slides'],
   'Online lab':['↗','Online lab'], Project:['✎','Project']};
@@ -49,10 +47,8 @@ let hideCompleted = false;
 let videoPositions = {};
 let visitedFiles = new Set();
 let watching;
-let activity;
 let exerciseIndex;
 let completed = new Set();
-let savedItems = new Set();
 let canSave = false;
 let serverStopped = false;
 let viewGeneration = 0;
@@ -64,7 +60,6 @@ let celebrationTimer;
 let audio;
 let streakRequest = 0;
 const savingCompletions = new Set();
-const savingBookmarks = new Set();
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -316,12 +311,11 @@ function play(link, title, step) {
   const hud = el('div', '', 'playback-feedback');
   hud.setAttribute('role', 'status');
   const session = {media, hud, step, key:link.resumeKey, visitKey:link.visitKey, file:link.file,
-                   course:link.course, saved, restored:false, pendingSeek:0, abort, controls:null,
+                   saved, restored:false, pendingSeek:0, abort, controls:null,
                    stopAmbient:sampleAmbient(media)};
   watching = session;
   updatePlayerCompletion();
   byId('playback-rate').textContent = '1×';
-  activity?.sample();
 
   const playerContext = byId('player-context');
   byId('playing').textContent = title;
@@ -353,9 +347,6 @@ function play(link, title, step) {
   for (const event of ['pause', 'seeked', 'ended']) {
     media.addEventListener(event, () => saveVideo(session, true), options);
   }
-  for (const event of ['playing', 'waiting', 'pause', 'ended', 'seeking', 'seeked']) {
-    media.addEventListener(event, () => activity?.sample(), options);
-  }
   media.addEventListener('error', () => {
     playerContext.textContent = 'This video could not play in the guide. Open it in VLC.';
     playerContext.hidden = false;
@@ -379,7 +370,7 @@ function play(link, title, step) {
     }
   }
   (media.closest('.plyr') || playerFrame).append(hud);
-  recordVisit(link.activityKey || link.visitKey);
+  recordVisit(link.parentVisitKey || link.visitKey);
   media.play().catch(() => {});
 }
 
@@ -446,7 +437,6 @@ window.addEventListener('keydown', event => {
   } else return;
   event.preventDefault();
   event.stopPropagation();
-  activity?.interact();
 }, {capture:true});
 
 window.addEventListener('pagehide', () => {
@@ -459,7 +449,6 @@ function closePlayback() {
   watching = undefined;
   clearTimeout(session.feedbackTimer);
   byId('player-celebration').replaceChildren();
-  activity?.sample();
   session.stopAmbient();
   saveVideo(session, true);
   session.abort.abort();
@@ -538,7 +527,7 @@ function actions(links, title, compact = false, step) {
   );
   if (remaining.length) {
     menu.append(el('hr'), ...remaining.map(link =>
-      action(link.action === 'play' ? {...link, activityKey:first.visitKey} : link, title, false, step)));
+      action(link.action === 'play' ? {...link, parentVisitKey:first.visitKey} : link, title, false, step)));
   }
   menu.addEventListener('click', event => {
     if (!event.target.closest('button, a')) return;
@@ -576,7 +565,7 @@ async function refreshHeaderStreak() {
       byId('header-streak').textContent = '✦ ' + data.currentStreak.toLocaleString() + '-day streak';
     }
   } catch {
-    // Progress remains usable when study activity is temporarily unavailable.
+    // Progress remains usable when completion history is temporarily unavailable.
   }
 }
 
@@ -652,7 +641,7 @@ function celebrateCompletion({item, week}, row, soundReady) {
   celebrationTimer = setTimeout(() => notice.replaceChildren(), level ? 6500 : 3500);
   if (row && !reducedMotion.matches) {
     row.animate([{outline:'2px solid var(--teal)', outlineOffset:'-2px'},
-                 {outline:'2px solid transparent', outlineOffset:'-2px'}], {duration:700});
+                 {outline:'2px solid transparent', outlineOffset:'-2px'}], {duration:240});
   }
 }
 
@@ -688,7 +677,6 @@ async function setCompletion(id, next) {
     updateWeekProgress();
     refreshHeaderStreak();
     if (next) celebrateCompletion(step, row, soundReady);
-    if (savedItems.has(id)) refreshSavedShelf();
     if (searchCompletion.value) render();
   } catch (error) {
     if (player.open) {
@@ -745,42 +733,6 @@ function schedulePositionSave() {
   positionTimer = setTimeout(saveVisiblePosition, 200);
 }
 
-function syncBookmark(control) {
-  const id = control.dataset.saveItem;
-  const saved = savedItems.has(id);
-  control.setAttribute('aria-pressed', String(saved));
-  control.disabled = savingBookmarks.has(id);
-  control.title = saved ? 'Remove bookmark' : 'Save for later';
-}
-
-function bookmark(item) {
-  const control = button('', async () => {
-    if (savingBookmarks.has(item.id)) return;
-    const save = !savedItems.has(item.id);
-    savingBookmarks.add(item.id);
-    control.disabled = true;
-    try {
-      await request('saved/' + item.id + '/' + (save ? 'add' : 'remove'), {method:'POST'});
-      if (save) savedItems.add(item.id);
-      else savedItems.delete(item.id);
-      const fromShelf = bookmarks.contains(control);
-      refreshSavedShelf();
-      if (fromShelf) bookmarkSummary.focus({preventScroll:true});
-      note(save ? 'Lesson saved for later.' : 'Bookmark removed.');
-    } catch (error) {
-      note(error.message, true);
-    } finally {
-      savingBookmarks.delete(item.id);
-      document.querySelectorAll('[data-save-item="' + item.id + '"]').forEach(syncBookmark);
-    }
-  }, 'bookmark');
-  control.dataset.saveItem = item.id;
-  control.setAttribute('aria-label', 'Bookmark ' + item.title);
-  control.append(icon('bookmark'));
-  syncBookmark(control);
-  return control;
-}
-
 function studyRow(item, week) {
   const isAssignment = item.kind === 'Assignment' || item.kind === 'Project' ||
     (item.kind === 'Notebook' && !item.optional && week.section.tier === 'core');
@@ -815,12 +767,10 @@ function studyRow(item, week) {
   }
   applyVisited(row, item.links[0]?.visitKey);
   row.addEventListener('click', event => {
-    if (event.target.closest('.actions button:not(.bookmark), .actions a')) rememberStep(week, item);
+    if (event.target.closest('.actions button, .actions a')) rememberStep(week, item);
   });
   label.append(title);
-  const controls = actions(item.links, item.title, true, item);
-  if (canSave && item.id) controls.prepend(bookmark(item));
-  row.append(label, controls);
+  row.append(label, actions(item.links, item.title, true, item));
   return row;
 }
 
@@ -858,23 +808,6 @@ function progressMeter(label, steps) {
   progress.value = trackCount(steps);
   progress.setAttribute('aria-label', label);
   return progress;
-}
-
-function refreshSavedShelf() {
-  const root = byId('saved-lessons');
-  byId('bookmark-count').textContent = savedItems.size.toLocaleString();
-  root.replaceChildren();
-  for (const step of studySteps.values()) {
-    const {item, week} = step;
-    if (!savedItems.has(item.id)) continue;
-    const row = el('div', undefined, 'saved-lesson');
-    const details = el('div');
-    details.append(anchor(item.title, lessonPath(step)),
-      el('small', [week.section.title, completed.has(item.id) ? 'Completed' : item.kind].join(' · ')));
-    row.append(details, bookmark(item));
-    root.append(row);
-  }
-  if (!root.childElementCount) root.append(el('p', 'Bookmark any lesson to find it here.', 'file-source'));
 }
 
 function selectedPath(hash) {
@@ -1042,124 +975,24 @@ async function renderExercises(id, generation) {
   content.append(group);
 }
 
-function duration(seconds) {
-  if (!seconds) return '0 min';
-  if (seconds < 60) return '<1 min';
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor(seconds / 60) % 60;
-  return hours ? hours + 'h ' + minutes + 'm' : minutes + ' min';
-}
-
-function dayCount(days) {
-  return days + (days === 1 ? ' day' : ' days');
-}
-
-function activityChart(days, metric, monthly) {
-  const chart = el('ol', undefined, 'activity-chart');
-  const highest = Math.max(metric === 'seconds' ? 60 : 1, ...days.map(day => day[metric]));
-  const dateFormat = new Intl.DateTimeFormat(undefined, monthly ?
-    {month:'short', year:'2-digit'} : {month:'short', day:'numeric'});
-  days.forEach((day, index) => {
-    const label = dateFormat.format(new Date(day.day + 'T12:00:00'));
-    const point = el('li');
-    const column = el('span', undefined, 'activity-column');
-    const bar = el('span', undefined, 'activity-bar');
-    const caption = el('span', label, 'activity-date');
-    point.title = label + ' · ' + duration(day.seconds) + ' · ' + day.completed + ' completed' +
-      (metric === 'cumulative' ? ' · ' + day.cumulative + ' total' : '');
-    point.setAttribute('aria-label', point.title);
-    bar.style.setProperty('--value', day[metric] / highest * 100 + '%');
-    bar.toggleAttribute('data-empty', !day[metric]);
-    column.append(bar);
-    if (days.length > 7 && index % Math.ceil(days.length / 7) !== 0 && index !== days.length - 1) {
-      caption.classList.add('sr-only');
-    }
-    point.append(column, caption);
-    chart.append(point);
-  });
-  return chart;
-}
-
-function progressSeries(stats) {
-  const data = [...stats.history, ...stats.days];
-  const dated = data.reduce((sum, day) => sum + day.completed, 0);
-  let cumulative = Math.max(0, completed.size - dated);
-  return data.map(day => ({...day, cumulative:cumulative += day.completed}));
-}
-
-function monthlyActivity(days) {
-  const months = new Map();
-  for (const day of days) {
-    const key = day.day.slice(0, 7) + '-01';
-    const month = months.get(key) || {day:key, seconds:0, completed:0, cumulative:0};
-    month.seconds += day.seconds;
-    month.completed += day.completed;
-    month.cumulative = day.cumulative;
-    months.set(key, month);
-  }
-  return [...months.values()];
-}
-
 async function renderProgress(generation) {
-  content.append(heading('', 'Progress', 'Study time is recorded while the guide is in focus.'));
-  activity?.sample();
-  await activity?.upload();
+  content.append(heading('', 'Progress'));
   const stats = await request('activity');
   if (generation !== viewGeneration) return;
-  const cards = el('div', undefined, 'stat-grid');
-  const total = stats.reading + stats.video;
-  const recent = stats.days.slice(-7);
-  const weekTotal = recent.reduce((sum, day) => sum + day.seconds, 0);
-  const checked = recent.reduce((sum, day) => sum + day.completed, 0);
-  for (const [label, value, detail] of [
-    ['Active study time', duration(total), duration(stats.video) + ' video · ' + duration(stats.reading) + ' in lessons'],
-    ['Last 7 days', duration(weekTotal), checked + ' activities marked complete'],
-    ['Current streak', dayCount(stats.currentStreak), 'Longest · ' + dayCount(stats.longestStreak)],
-    ['Active days', stats.activeDays.toLocaleString(), 'Days studied or checked off work'],
-  ]) {
-    const card = el('div', undefined, 'stat-card');
-    card.append(el('p', label), el('strong', value), el('small', detail));
-    cards.append(card);
-  }
-  content.append(cards);
-  const timeline = topic('Daily activity');
-  const chartBody = el('div', undefined, 'chart-body');
-  const controls = el('div', undefined, 'chart-controls');
-  const range = el('select');
-  range.setAttribute('aria-label', 'Activity chart date range');
-  range.append(new Option('Last 7 days', '7'), new Option('Last 30 days', '30'), new Option('All time', 'all'));
-  const metric = el('select');
-  metric.setAttribute('aria-label', 'Activity chart metric');
-  metric.append(new Option('Study time', 'seconds'), new Option('Activities completed', 'completed'),
-    new Option('All progress', 'cumulative'));
-  const plot = el('div');
-  const series = progressSeries(stats);
-  const renderChart = () => {
-    const all = range.value === 'all';
-    const monthly = all && stats.history.length > 0;
-    const days = monthly ? monthlyActivity(series) : all ? series : series.slice(-Number(range.value));
-    plot.replaceChildren(activityChart(days, metric.value, monthly));
-  };
-  range.addEventListener('change', renderChart);
-  metric.addEventListener('change', renderChart);
-  renderChart();
-  controls.append(metric, range);
-  chartBody.append(controls, plot);
-  timeline.append(chartBody);
-  content.append(timeline);
-  const group = topic('Courses');
+
+  content.append(createCompletionHistory(stats, completed.size));
+
+  const group = topic('By course');
   for (const section of sections.values()) {
     const steps = section.steps;
     const week = lastWeekByCourse.get(section.id) || section.units[0];
     const row = week ? anchor('', '#' + week.id) : el('div');
     row.className = 'row progress-course-link';
-    const count = trackCount(steps);
-    const completion = progressMeter(section.title + ' progress', steps);
     const lead = el('div', undefined, 'course-stat');
     const title = el('span', section.title, 'title');
     if (section.tier === 'optional') title.append(el('span', 'Optional', 'tag'));
-    lead.append(title, completion);
-    row.append(lead, el('span', count + '/' + steps.length + ' complete · ' + duration(stats.byCourse[section.id] || 0), 'file-source'));
+    lead.append(title, progressMeter(section.title + ' progress', steps));
+    row.append(lead, el('span', trackCount(steps) + '/' + steps.length + ' complete', 'file-source'));
     group.append(row);
   }
   content.append(group);
@@ -1192,7 +1025,6 @@ async function openDataDialog() {
   if (dataDialog.open) return;
   byId('data-error').textContent = '';
   dataDialog.showModal();
-  activity?.sample();
   if (serverStopped) return;
 
   coverageRequest?.abort();
@@ -1227,14 +1059,12 @@ async function openDataDialog() {
 byId('data-toggle').addEventListener('click', openDataDialog);
 dataDialog.addEventListener('close', () => {
   if (!dataDialog.open) coverageRequest?.abort();
-  activity?.sample();
 });
 byId('stop-server').addEventListener('click', async event => {
   const stop = event.currentTarget;
   stop.disabled = true;
   byId('data-error').textContent = '';
   try {
-    await activity?.upload();
     await request('shutdown', {method:'POST'});
     serverStopped = true;
     coverageRequest?.abort();
@@ -1359,7 +1189,6 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   }
   content.replaceChildren();
   markNavigation(studyView ? week : null, page);
-  activity?.sample();
   try {
     if (searching) await renderSearch(term, generation);
     else if (exercisePage) await renderExercises(exercise?.[1], generation);
@@ -1580,9 +1409,6 @@ if (location.protocol === 'file:') {
   searchKind.append(new Option('Supporting file', 'file'));
   videoPositions = data.resume.videos;
   visitedFiles = new Set(data.resume.visited);
-  savedItems = new Set(data.resume.saved || []);
-  bookmarks.hidden = !canSave;
-  refreshSavedShelf();
   activeWeek = unitById.get(data.resume.week);
   if (activeWeek) {
     lastWeekByCourse.set(activeWeek.section.id, activeWeek);
@@ -1594,12 +1420,6 @@ if (location.protocol === 'file:') {
   await render({resume, move:!resume && Boolean(location.hash)});
   window.focus();
   if (document.activeElement === document.body) content.focus({preventScroll:true});
-  if (canSave) activity = new StudyActivity(request,
-    () => studyView && !watching && !chooser.open && !dataDialog.open && !serverStopped ? activeWeek?.section.id : null,
-    () => {
-      const media = watching?.media;
-      return media && !media.paused && !media.ended && !media.seeking && media.readyState >= 3 ? watching.course : null;
-    }, refreshHeaderStreak);
   if (canSave) refreshHeaderStreak();
   window.addEventListener('focus', refreshHeaderStreak);
 }).catch(error => {

@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import urlopen
 import webbrowser
 
-from guide_activity import dashboard, record_activity
+from guide_progress import completion_history
 import guide_support as legacy
 
 HERE = Path(__file__).resolve().parent
@@ -78,11 +78,12 @@ ML_OPTIONAL_LABS = {
 }
 ML_LAB_ARCHIVE = "https://github.com/mohadeseh-ghafoori/Coursera-Machine-Learning-Specialization"
 ASSETS = {
-    "assets/guide.css", "assets/guide.js", "assets/activity.js", "assets/guide-icon.svg", "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
+    "assets/guide.css", "assets/guide.js", "assets/completion-chart.js", "assets/fonts/adwaita-sans.woff2", "assets/guide-icon.svg",
+    "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
     "assets/plyr/plyr.svg", "assets/plyr/blank.mp4",
     "assets/markdown/renderer.js", "assets/markdown-viewer.js",
 }
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
        "connect-src 'self'; media-src 'self'; img-src 'self' data: https:; base-uri 'none'; frame-ancestors 'none'")
 VIDEO_SUFFIX = {".mp4", ".m4v"}
 READING_SUFFIX = {".html", ".pdf", ".txt", ".pptx", ".doc"}
@@ -140,7 +141,6 @@ class Library:
         self.step_weeks = {}
         self.video_keys = set()
         self.visit_keys = set()
-        self.course_ids = set()
         self.legacy_visit_keys = {}
         self.legacy_visit_weeks = {}
         self.sections = []
@@ -259,14 +259,10 @@ class Library:
         return path, root
 
     def add(self, key, name, tier, description, units, root, links=(), source=None):
-        self.course_ids.add(key)
         for index, u in enumerate(units, 1):
             week = f"{key}/w{index}"
             self.weeks.add(week)
             for item in u["items"]:
-                for link in item["links"]:
-                    if link["action"] == "play":
-                        link["course"] = key
                 if item["id"]:
                     progress_key = str(root), item["id"]
                     self.keys[f"{key}-{item['id']}"] = progress_key
@@ -573,7 +569,6 @@ class Library:
             "videos": {key: int(value) for key, value in entries.items()
                        if key in self.video_keys and value.isdecimal()},
             "visited": sorted(visited & self.visit_keys),
-            "saved": [key for key in self.keys if "saved/" + key in entries],
         }
 
     def study_position(self, value):
@@ -601,16 +596,6 @@ class Library:
             db.execute("""INSERT INTO guide_resume VALUES (?, ?, ?)
                 ON CONFLICT (guide_root, key) DO UPDATE SET value = excluded.value""",
                        (str(self.root), key, value))
-
-    def save_item(self, item, saved):
-        if item not in self.keys:
-            raise KeyError(item)
-        identity = str(self.root), "saved/" + item
-        with resume_store() as db:
-            if saved:
-                db.execute("INSERT OR IGNORE INTO guide_resume VALUES (?, ?, '1')", identity)
-            else:
-                db.execute("DELETE FROM guide_resume WHERE guide_root = ? AND key = ?", identity)
 
     def set_completed(self, key, completed):
         root, item = self.keys[key]
@@ -770,7 +755,7 @@ def handler_for(library, page, token, host):
                     resume = library.resume_state()
                 except (OSError, sqlite3.Error):
                     completed, resume = None, {"week": None, "item": None, "scroll": None, "theme": "system",
-                                               "videos": {}, "visited": [], "saved": []}
+                                               "videos": {}, "visited": []}
                 return self.send_json(200, {"sections": library.sections, "completed": completed,
                                             "exercises": library.exercise_roots, "resume": resume,
                                             "storage": storage_locations(library.root)})
@@ -778,9 +763,9 @@ def handler_for(library, page, token, host):
                 return self.send_json(200, library.offline_coverage())
             if route == "activity":
                 try:
-                    return self.send_json(200, dashboard(library))
+                    return self.send_json(200, completion_history(library))
                 except (OSError, sqlite3.Error):
-                    return self.send_json(500, {"message": "Could not read local study activity."})
+                    return self.send_json(500, {"message": "Could not read completion history."})
             if route in {"exercises", "exercises/index"} and self.command != "HEAD":
                 library.ensure_exercises()
             if route == "exercises":
@@ -852,17 +837,6 @@ def handler_for(library, page, token, host):
             if self.headers.get("Origin") != f"http://{host}":
                 return self.send_error(403)
             route = self.route() or ""
-            if route == "activity":
-                try:
-                    length = int(self.headers.get("Content-Length", "0"))
-                    if not 0 < length <= 1024:
-                        raise ValueError("Invalid study activity length")
-                    record_activity(library, json.loads(self.rfile.read(length)))
-                except ValueError:
-                    return self.send_error(400)
-                except (OSError, sqlite3.Error):
-                    return self.send_json(500, {"message": "Could not save local study activity."})
-                return self.send_json(200, {})
             if route == "shutdown":
                 try:
                     self.send_json(200, {"stopped": True})
@@ -889,15 +863,6 @@ def handler_for(library, page, token, host):
                     return self.send_error(404)
                 except (OSError, sqlite3.Error):
                     return self.send_json(500, {"message": "Could not save your position."})
-                return self.send_json(200, {})
-            match = re.fullmatch(r"saved/([a-z0-9-]{1,100})/(add|remove)", route)
-            if match:
-                try:
-                    library.save_item(match[1], match[2] == "add")
-                except KeyError:
-                    return self.send_error(404)
-                except (OSError, sqlite3.Error):
-                    return self.send_json(500, {"message": "Could not update saved lessons."})
                 return self.send_json(200, {})
             match = re.fullmatch(r"progress/([\w-]+)/(complete|incomplete)", route)
             if match:

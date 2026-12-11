@@ -81,7 +81,7 @@ Official sources
 
 ## Using the guide
 
-The guide opens where you left off. Bookmark lessons from a week or search results, then open **Bookmarks** above the lesson list to return to them. Use **Hide completed** or **Next unfinished** to move through the remaining work.
+The guide opens where you left off. Use **Hide completed** or **Next unfinished** to move through the remaining work.
 
 Click the search icon in the header or press `/`. Use **Filters** to combine course, subsection, completion status, and material type. Expand a program in the sidebar to see its courses and their progress, then expand a course to see its weeks. Opening an item marks it visited. The checkbox records completion. The theme button remembers your light or dark mode choice.
 
@@ -89,7 +89,7 @@ In a video, press **←** or **→** to seek 10 seconds and **Shift+,** or **Shi
 
 Markdown opens in the guide from lessons, exercise folders, and search results. Previews support images relative to the file, linked notes, tables, checklists, footnotes, and math. Select **Open with** from a file’s **⋯** menu to edit it in another app.
 
-The header shows your current study streak and completed item count. A day counts toward the streak when you record study time or complete an item. The progress dashboard shows active time, viewing time, streaks, and completed work. **Daily activity** supports 7-day, 30-day, and all-time views, including cumulative completions. Lesson time stops after two minutes without input. Playback time counts while a video plays in the focused guide.
+The header shows your streak and completed item count. A day counts toward the streak when you complete an activity. **Progress** shows completions over the last 7 or 30 days, all-time completions by month, and how many activities you’ve completed in each course.
 
 **Data & server** shows each program’s offline lecture and notebook coverage using the same check as `download_courses.py --verify`.
 

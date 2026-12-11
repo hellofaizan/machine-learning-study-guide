@@ -1,6 +1,6 @@
 from collections import Counter
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -81,7 +81,7 @@ class CatalogTests(unittest.TestCase):
         with TemporaryDirectory() as state, patch.dict(os.environ, XDG_STATE_HOME=state):
             self.assertEqual(self.library.resume_state(),
                              {"week": None, "item": None, "scroll": None, "theme": "system", "videos": {},
-                              "visited": [], "saved": []})
+                              "visited": []})
             previous_id = next(iter(self.library.legacy_visit_keys))
             with guide.legacy.progress_store() as db:
                 db.execute("INSERT INTO recent_visits VALUES (?, ?)", (str(CATALOG_ROOT / guide.ML_DIR), previous_id))
@@ -99,7 +99,7 @@ class CatalogTests(unittest.TestCase):
             restarted = guide.Library(CATALOG_ROOT)
             self.assertEqual(restarted.resume_state(),
                              {"week": week, "item": step, "scroll": 419, "theme": "system", "videos": {video_key: 37},
-                              "visited": [video_key], "saved": []})
+                              "visited": [video_key]})
             restarted.remember(video_key, "0")
             self.assertEqual(restarted.resume_state()["videos"][video_key], 0)
             with self.assertRaises(KeyError):
@@ -240,10 +240,12 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request(f"captions/{self.video}")[0], 404)
         self.assertIn("sandbox", self.request(f"file/{self.reading}")[1]["Content-Security-Policy"])
 
-    def test_bundled_player_assets_and_icon_are_served_locally(self):
+    def test_bundled_assets_are_served_locally(self):
         for asset, mime in (("assets/plyr/plyr.min.js", "javascript"),
                             ("assets/plyr/plyr.css", "text/css"),
                             ("assets/plyr/plyr.svg", "image/svg+xml"),
+                            ("assets/completion-chart.js", "javascript"),
+                            ("assets/fonts/adwaita-sans.woff2", "font/woff2"),
                             ("assets/guide-icon.svg", "image/svg+xml")):
             with self.subTest(asset=asset):
                 status, headers, content = self.request(asset)
@@ -253,6 +255,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request("assets/../ml_learning_path.py")[0], 404)
         policy = self.request()[1]["Content-Security-Policy"]
         self.assertIn("script-src 'self'", policy)
+        self.assertIn("font-src 'self'", policy)
         self.assertIn("media-src 'self'", policy)
 
     def test_resume_endpoints_validate_targets_and_origin(self):
@@ -274,21 +277,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request("position/dl-1/w2/known/412", "POST", root)[0], 200)
         self.assertEqual(json.loads(self.request("library")[2])["resume"],
                          {"week": "dl-1/w2", "item": "known", "scroll": 412, "theme": "system", "videos": {key: 32},
-                          "visited": [key], "saved": []})
-
-    def test_saved_lessons_are_idempotent_and_scoped_to_the_library(self):
-        origin = {"Origin": self.origin}
-        self.assertEqual(self.request("saved/known/add", "POST")[0], 403)
-        self.assertEqual(self.request("saved/unknown/add", "POST", origin)[0], 404)
-        for _ in range(2):
-            self.assertEqual(self.request("saved/known/add", "POST", origin)[0], 200)
-        self.assertEqual(json.loads(self.request("library")[2])["resume"]["saved"], ["known"])
-        separate = guide.Library(self.root / "other")
-        separate.keys.update(self.library.keys)
-        self.assertEqual(separate.resume_state()["saved"], [])
-        for _ in range(2):
-            self.assertEqual(self.request("saved/known/remove", "POST", origin)[0], 200)
-        self.assertEqual(json.loads(self.request("library")[2])["resume"]["saved"], [])
+                          "visited": [key]})
 
     def test_offline_coverage_reports_missing_materials(self):
         status, _, body = self.request("coverage")
@@ -356,19 +345,30 @@ class HTTPTests(unittest.TestCase):
                 launch.assert_called_with(folder)
             self.assertEqual(launch.call_count, 4)
 
-    def test_activity_retries_do_not_duplicate_time(self):
-        self.library.course_ids.add("ml-1")
-        headers = {"Origin": self.origin, "Content-Type": "application/json"}
-        payload = dict(session="a" * 32, course="ml-1", day=date.today().isoformat(), reading=65, video=10)
-        self.assertEqual(self.request("activity", "POST", body=json.dumps(payload))[0], 403)
-        self.assertEqual(self.request("activity", "POST", headers, b"{}")[0], 400)
-        for seconds in (65, 92, 65, 92):
-            self.assertEqual(self.request("activity", "POST", headers, json.dumps({**payload, "reading":seconds}))[0], 200)
+    def test_completion_history_is_scoped_to_tracked_items_and_updates_after_undo(self):
+        origin = {"Origin": self.origin}
+        today = date.today()
+        yesterday = (today - timedelta(days=1)).isoformat()
+        older = (today - timedelta(days=45)).isoformat()
+        course = str(self.root)
+        self.library.keys.update({"yesterday": (course, "yesterday"), "older": (course, "older")})
+        for item in ("known", "known", "yesterday", "older"):
+            self.assertEqual(self.request(f"progress/{item}/complete", "POST", origin)[0], 200)
+        with guide.legacy.progress_store() as db:
+            db.execute("INSERT INTO completed VALUES (?, 'unindexed')", (course,))
+            db.executemany("UPDATE completion_days SET study_day = ? WHERE course_root = ? AND item_id = ?",
+                           [(yesterday, course, "yesterday"), (older, course, "older")])
         stats = json.loads(self.request("activity")[2])
-        self.assertEqual(stats["byCourse"], {"ml-1":102})
-        self.assertEqual((stats["reading"], stats["video"]), (92, 10))
-        self.assertEqual(stats["days"][-1]["seconds"], 102)
+        self.assertEqual(set(stats), {"days", "history", "currentStreak"})
+        self.assertEqual(stats["history"], [{"day": older, "completed": 1}])
+        self.assertEqual(len(stats["days"]), 30)
+        self.assertEqual([entry["completed"] for entry in stats["days"][-2:]], [1, 1])
+        self.assertEqual(stats["currentStreak"], 2)
+        self.assertEqual(self.request("progress/known/incomplete", "POST", origin)[0], 200)
+        stats = json.loads(self.request("activity")[2])
+        self.assertEqual(stats["days"][-1]["completed"], 0)
         self.assertEqual(stats["currentStreak"], 1)
+        self.assertEqual(self.request("activity", "POST", origin, b"{}")[0], 404)
 
     def test_markdown_preview_and_relative_assets_stay_inside_course(self):
         course = self.root / "course"

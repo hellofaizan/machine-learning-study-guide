@@ -16,7 +16,6 @@
   <symbol id="icon-program" viewBox="0 0 24 24"><path d="m12 4 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 17l9 5 9-5"/></symbol>
   <symbol id="icon-progress" viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-4m5 4V6m5 10V9"/></symbol>
   <symbol id="icon-server" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="2"/><rect x="4" y="13" width="16" height="6" rx="2"/><path d="M8 8h1m-1 8h1"/></symbol>
-  <symbol id="icon-bookmark" viewBox="0 0 24 24"><path d="M6 5h12v15l-6-4-6 4Z"/></symbol>
   <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20.8 14.4A9 9 0 1 1 9.6 3.2 7.1 7.1 0 0 0 20.8 14.4Z"/></symbol>
   <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
 </svg>
@@ -39,7 +38,7 @@
     </button>
   </div>
   <div class="header-progress" id="header-progress" hidden>
-    <span id="header-streak" title="Consecutive days with study activity or a completion"></span>
+    <span id="header-streak" title="Consecutive days with at least one completed activity"></span>
     <span id="header-completed" aria-live="polite"></span>
   </div>
   <form id="global-search" class="searchbar" role="search" aria-label="Search all courses" hidden>
@@ -67,10 +66,6 @@
     <h2 class="course-list-title">Courses</h2>
   </nav>
   <main>
-    <details id="bookmarks" class="saved-shelf" hidden>
-      <summary><svg class="icon" aria-hidden="true"><use href="#icon-bookmark"/></svg>Bookmarks <span id="bookmark-count"></span></summary>
-      <div id="saved-lessons"></div>
-    </details>
     <div id="content" tabindex="-1"><p>Loading courses…</p></div>
   </main>
 </div>
@@ -140,7 +135,7 @@
 </dialog>
 <script src="assets/plyr/plyr.min.js"></script>
 <script src="assets/markdown-viewer.js"></script>
-<script src="assets/activity.js"></script>
+<script src="assets/completion-chart.js"></script>
 <script src="assets/guide.js"></script>
 </body>
 </html>
