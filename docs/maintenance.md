@@ -33,7 +33,8 @@ The browser gets the catalog and stored flags from `GET library`. On launch, an 
 - Run the Python suite and `node --check assets/guide.js` plus `node --check assets/activity.js`.
 - Test with an isolated `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` so test checkmarks and activity cannot affect your own data.
 - From a browser, check filtering across more than one course and subsection. Open a lesson, seek, close it, stop the server, and confirm that playback, visited color, and the lesson scroll position survive the restart.
-- Bookmark a lesson, reload the Course map, and follow the bookmark. Mark an item complete with **Hide completed** enabled and confirm the next unfinished item remains reachable.
+- Bookmark a lesson, reload, and follow the bookmark from the section above the lessons. Mark an item complete with **Hide completed** enabled and confirm the next unfinished item remains reachable.
+- Open and close **Data & server** from a lesson and confirm the dialog leaves the current route and scroll position in place.
 - Check the sidebar at narrow and wide widths, including the collapsed program state and visible course progress. Use reduced-motion mode to check the static player fallback.
 - After changing download sources, use a fresh destination for a real download and run it twice. Check that the second run preserves existing files and that a wrong checksum or malformed archive fails before publishing files.
 

@@ -21,6 +21,9 @@ const previewDialog = byId('markdown-viewer');
 const previewMarkdown = createMarkdownViewer(previewDialog, request);
 const playerComplete = byId('player-complete');
 const chooser = byId('app-chooser');
+const dataDialog = byId('data-dialog');
+const bookmarks = byId('bookmarks');
+const bookmarkSummary = bookmarks.querySelector('summary');
 const kinds = {Video:['▶','Lecture'], Notebook:['◇','Lab'], Quiz:['?','Quiz'],
   Assignment:['✎','Assignment'], Reference:['≡','Reading'], Slides:['≡','Slides'],
   'Online lab':['↗','Online lab'], Project:['✎','Project']};
@@ -35,13 +38,11 @@ const courseBlocks = new Map();
 const programBlocks = new Map();
 const lastWeekByCourse = new Map();
 const studySteps = new Map();
-let storage = {};
 let theme = 'system';
 let activeWeek;
 let activeItem;
 let activeScroll;
 let lastSavedPosition;
-let resumePoint;
 let positionTimer;
 let studyView = false;
 let hideCompleted = false;
@@ -57,6 +58,7 @@ let serverStopped = false;
 let viewGeneration = 0;
 let noticeTimer;
 let chooserRequest;
+let coverageRequest;
 let searchTimer;
 let celebrationTimer;
 let audio;
@@ -69,6 +71,16 @@ function el(tag, text, className) {
   if (text !== undefined) node.textContent = text;
   if (className) node.className = className;
   return node;
+}
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '#icon-' + name);
+  svg.append(use);
+  return svg;
 }
 
 function anchor(label, href, local = true) {
@@ -513,13 +525,13 @@ function actions(links, title, compact = false, step) {
   main.title = first.action === 'play' ? 'Play in the guide' : first.label;
   wrapper.append(main);
   if (first.file === undefined || first.action === 'browse') return wrapper;
-  wrapper.append(button('Open with', () => chooseApp(first.file, first.visitKey)));
   const more = el('details', undefined, 'file-actions');
   const summary = el('summary', '⋯');
   summary.setAttribute('aria-label', 'More file actions');
   summary.title = 'More file actions';
   const menu = el('div', undefined, 'file-menu');
   menu.append(
+    button('Open with', () => chooseApp(first.file, first.visitKey)),
     button('Show in file manager', () => openLocal('open/' + first.file + '/folder')),
     button('Copy path for terminal', () => copyPath(first.file, true)),
     button('Copy raw path', () => copyPath(first.file, false)),
@@ -529,7 +541,9 @@ function actions(links, title, compact = false, step) {
       action(link.action === 'play' ? {...link, activityKey:first.visitKey} : link, title, false, step)));
   }
   menu.addEventListener('click', event => {
-    if (event.target.closest('button, a')) more.open = false;
+    if (!event.target.closest('button, a')) return;
+    if (menu.contains(document.activeElement)) summary.focus({preventScroll:true});
+    more.open = false;
   });
   more.append(summary, menu);
   wrapper.append(more);
@@ -546,11 +560,10 @@ function updateProgress() {
   for (const [id, block] of courseBlocks) {
     const section = sections.get(id);
     const done = trackCount(section.steps);
-    block.progress.hidden = !canSave;
+    block.stats.hidden = !canSave || !section.steps.length;
     block.progress.max = section.steps.length || 1;
     block.progress.value = done;
-    block.count.textContent = canSave ? done + '/' + section.steps.length : 'Unavailable';
-    block.trigger.style.setProperty('--completed-width', done / block.progress.max * 100 + '%');
+    block.count.textContent = done + '/' + section.steps.length;
   }
 }
 
@@ -675,7 +688,8 @@ async function setCompletion(id, next) {
     updateWeekProgress();
     refreshHeaderStreak();
     if (next) celebrateCompletion(step, row, soundReady);
-    if (searchCompletion.value || (!player.open && byId('saved-lessons'))) render();
+    if (savedItems.has(id)) refreshSavedShelf();
+    if (searchCompletion.value) render();
   } catch (error) {
     if (player.open) {
       const context = byId('player-context');
@@ -706,13 +720,8 @@ function saveStudyPosition(week = activeWeek, item = activeItem, scroll = studyS
   const position = week.id + '/' + (item || '-') + '/' + (scroll ?? '-');
   if (position === lastSavedPosition) return;
   lastSavedPosition = position;
-  const previous = resumePoint;
-  resumePoint = {week, item};
   request('position/' + position, {method:'POST', keepalive:true}).catch(() => {
-    if (lastSavedPosition === position) {
-      lastSavedPosition = undefined;
-      resumePoint = previous;
-    }
+    if (lastSavedPosition === position) lastSavedPosition = undefined;
   });
 }
 
@@ -754,9 +763,9 @@ function bookmark(item) {
       await request('saved/' + item.id + '/' + (save ? 'add' : 'remove'), {method:'POST'});
       if (save) savedItems.add(item.id);
       else savedItems.delete(item.id);
-      const shelf = control.closest('.saved-shelf');
+      const fromShelf = bookmarks.contains(control);
       refreshSavedShelf();
-      if (shelf) shelf.querySelector('h2').focus({preventScroll:true});
+      if (fromShelf) bookmarkSummary.focus({preventScroll:true});
       note(save ? 'Lesson saved for later.' : 'Bookmark removed.');
     } catch (error) {
       note(error.message, true);
@@ -767,13 +776,7 @@ function bookmark(item) {
   }, 'bookmark');
   control.dataset.saveItem = item.id;
   control.setAttribute('aria-label', 'Bookmark ' + item.title);
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const use = document.createElementNS(svg.namespaceURI, 'use');
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('aria-hidden', 'true');
-  use.setAttribute('href', '#icon-bookmark');
-  svg.append(use);
-  control.append(svg);
+  control.append(icon('bookmark'));
   syncBookmark(control);
   return control;
 }
@@ -857,8 +860,9 @@ function progressMeter(label, steps) {
   return progress;
 }
 
-function refreshSavedShelf(root = byId('saved-lessons')) {
-  if (!root) return;
+function refreshSavedShelf() {
+  const root = byId('saved-lessons');
+  byId('bookmark-count').textContent = savedItems.size.toLocaleString();
   root.replaceChildren();
   for (const step of studySteps.values()) {
     const {item, week} = step;
@@ -871,78 +875,6 @@ function refreshSavedShelf(root = byId('saved-lessons')) {
     root.append(row);
   }
   if (!root.childElementCount) root.append(el('p', 'Bookmark any lesson to find it here.', 'file-source'));
-}
-
-function renderHome() {
-  const section = resumePoint?.week.section || sections.values().next().value;
-  const savedStep = studySteps.get(resumePoint?.item);
-  const steps = section?.steps || [];
-  const start = savedStep ? steps.indexOf(savedStep) + 1 : steps.findIndex(step => step.week === resumePoint?.week);
-  const step = (savedStep && !completed.has(savedStep.item.id) ? savedStep :
-    nextUnfinished(steps.slice(Math.max(0, start))) || nextUnfinished(steps)) ||
-    savedStep || (resumePoint && {week:resumePoint.week});
-  const top = el('div', undefined, 'study-home-top');
-  const hero = el('section', undefined, 'study-resume');
-  hero.append(el('p', resumePoint ? 'Continue studying' : 'Start studying', 'eyebrow'));
-  if (step) {
-    const {week, item} = step;
-    hero.append(el('h2', item?.title || weekLabel(week).title),
-      el('p', week.section.title + ' · ' + week.title, 'study-resume-context'));
-    const controls = el('div', undefined, 'study-resume-actions');
-    const video = item?.links.find(link => link.action === 'play');
-    if (video) {
-      const label = () => videoPositions[video.resumeKey] ?
-        'Resume video at ' + duration(videoPositions[video.resumeKey]) : 'Play video';
-      const playButton = button(label(), () => {
-        const wasComplete = completed.has(item.id);
-        rememberStep(week, item);
-        play(video, item.title, item);
-        player.addEventListener('close', () => {
-          if (!playButton.isConnected) return;
-          if (completed.has(item.id) === wasComplete) playButton.textContent = label();
-          else render();
-        }, {once:true});
-      }, 'study-resume-primary');
-      controls.append(playButton);
-    }
-    controls.append(anchor('Go to lesson', lessonPath(step)));
-    hero.append(controls);
-  } else {
-    hero.append(el('h2', 'Choose a course'), el('p', 'Open a course below to see its study materials.'));
-  }
-  top.append(hero);
-  if (canSave) {
-    const shelf = el('section', undefined, 'saved-shelf');
-    const heading = el('h2', 'Saved lessons');
-    heading.tabIndex = -1;
-    const list = el('div');
-    list.id = 'saved-lessons';
-    refreshSavedShelf(list);
-    shelf.append(heading, list);
-    top.append(shelf);
-  }
-  content.append(top);
-
-  for (const program of programBlocks.keys()) {
-    const group = el('section', undefined, 'study-program');
-    const grid = el('div', undefined, 'study-course-grid');
-    group.append(el('h2', programTitles[program]), grid);
-    for (const course of sections.values()) {
-      if (course.program !== program || !course.units.length) continue;
-      const steps = course.steps;
-      const next = nextUnfinished(steps);
-      const card = anchor('', lessonPath(next || {week:lastWeekByCourse.get(course.id) || course.units[0]}));
-      card.className = 'study-course-card';
-      card.append(el('h3', course.title));
-      if (canSave && steps.length) {
-        card.append(el('span', trackCount(steps) + ' / ' + steps.length + ' complete', 'file-source'),
-          progressMeter(course.title + ' progress', steps));
-      }
-      if (next) card.append(el('small', 'Next · ' + next.item.title));
-      grid.append(card);
-    }
-    if (grid.childElementCount) content.append(group);
-  }
 }
 
 function selectedPath(hash) {
@@ -986,14 +918,12 @@ function updateWeekProgress() {
 function renderWeek(week, focusItem) {
   const {section} = week;
   const info = weekLabel(week);
-  const courseNumber = /^(?:ml|dl)-(\d+)$/.exec(section.id)?.[1];
-  const courseLabel = courseNumber && info.type === 'Week' ? 'Course ' + courseNumber : section.title;
   const period = info.type ? ' · ' + info.type + ' ' + info.number : '';
   const tier = section.tier === 'optional' ? ' · Optional' : '';
   const links = (week.links || []).map(link => link.action === 'browse' ? {...link, action:'open'} : link);
   if (!links.length) links.push(...section.links);
   if (section.source) links.push({label:'Official course ↗', action:'external', url:section.source});
-  content.append(heading(courseLabel + period + tier, info.title, '', links));
+  content.append(heading(section.title + period + tier, info.title, '', links));
   const list = el('div');
   list.id = 'week-lessons';
   if (canSave && week.steps.length) {
@@ -1235,54 +1165,46 @@ async function renderProgress(generation) {
   content.append(group);
 }
 
-async function renderServer(generation) {
-  content.append(heading('', 'Data and server',
-    'Closing the browser tab leaves the local server running. Stop it here when you are done.'));
-  const controls = topic('Local server');
-  const row = el('div', undefined, 'row');
-  const status = el('p', serverStopped ? 'Server stopped. Reopen the guide from your app menu to start it again.' :
-    'Server running on this computer.', 'file-source');
-  const stop = button('Stop server', async () => {
-    stop.disabled = true;
-    try {
-      await request('shutdown', {method:'POST'});
-      serverStopped = true;
-      status.textContent = 'Server stopped. Reopen the guide from your app menu to start it again.';
-      for (const open of locations.querySelectorAll('button')) open.disabled = true;
-      note('Guide server stopped.');
-    } catch (error) {
-      note(error.message, true);
-      stop.disabled = false;
-    }
-  });
-  stop.disabled = serverStopped;
-  row.append(status, stop);
-  controls.append(row);
-  content.append(controls);
-  const locations = topic('Stored on this computer');
-  for (const [key, label] of [['progress','Progress, bookmarks, and study history'], ['courses','Course folders'],
+function renderStorageLocations(storage) {
+  const entries = byId('storage-entries');
+  for (const [key, label] of [['progress','Progress and study history'], ['courses','Course folders'],
     ['launcher','App-menu entry'], ['runtime','Temporary server files']]) {
     if (!storage[key]) continue;
-    const line = el('div', undefined, 'row');
+    const row = el('div', undefined, 'row');
     const value = el('div');
     value.append(el('span', label, 'title'), el('code', storage[key], 'asset-path'));
-    const open = button('Open folder', () => openLocal('storage/' + key + '/open'));
+    const open = button('Open folder', async () => {
+      const error = byId('data-error');
+      error.textContent = '';
+      try {
+        await request('storage/' + key + '/open', {method:'POST'});
+      } catch (failure) {
+        error.textContent = failure.message;
+      }
+    });
     open.setAttribute('aria-label', 'Open folder for ' + label);
-    open.disabled = serverStopped;
-    line.append(value, open);
-    locations.append(line);
+    row.append(value, open);
+    entries.append(row);
   }
-  if (serverStopped) {
-    content.append(locations);
-    return;
-  }
-  const downloads = topic('Offline course library');
-  const loading = el('p', 'Checking course coverage…', 'row file-source');
-  downloads.append(loading);
-  content.append(downloads, locations);
+}
+
+async function openDataDialog() {
+  if (dataDialog.open) return;
+  byId('data-error').textContent = '';
+  dataDialog.showModal();
+  activity?.sample();
+  if (serverStopped) return;
+
+  coverageRequest?.abort();
+  const controller = new AbortController();
+  coverageRequest = controller;
+  const list = byId('course-coverage');
+  const loading = el('p', 'Checking course coverage…', 'row coverage-loading');
+  loading.setAttribute('role', 'status');
+  list.replaceChildren(loading);
   try {
-    const coverage = await request('coverage');
-    if (generation !== viewGeneration || serverStopped) return;
+    const coverage = await request('coverage', {signal:controller.signal});
+    if (controller.signal.aborted) return;
     for (const course of coverage) {
       const row = el('div', undefined, 'row coverage-row');
       const details = el('div');
@@ -1291,16 +1213,40 @@ async function renderServer(generation) {
            course.notebooks + '/' + course.notebookTarget + ' notebooks'));
       row.append(details, el('span', course.ready ? 'Ready offline' : 'Materials missing',
                             'coverage-status ' + (course.ready ? 'ready' : 'partial')));
-      downloads.append(row);
+      list.append(row);
     }
     loading.remove();
     if (coverage.some(course => !course.ready)) {
-      downloads.append(el('p', 'Reopen the guide after importing course materials to refresh its lecture catalog.', 'row file-source'));
+      list.append(el('p', 'Reopen the guide after importing course materials to refresh the lecture catalog.', 'row file-source'));
     }
   } catch (error) {
-    loading.textContent = 'Course coverage unavailable. ' + error.message;
+    if (!controller.signal.aborted) loading.textContent = error.message;
   }
 }
+
+byId('data-toggle').addEventListener('click', openDataDialog);
+dataDialog.addEventListener('close', () => {
+  if (!dataDialog.open) coverageRequest?.abort();
+  activity?.sample();
+});
+byId('stop-server').addEventListener('click', async event => {
+  const stop = event.currentTarget;
+  stop.disabled = true;
+  byId('data-error').textContent = '';
+  try {
+    await activity?.upload();
+    await request('shutdown', {method:'POST'});
+    serverStopped = true;
+    coverageRequest?.abort();
+    byId('server-state').textContent = 'Server stopped. Reopen the guide from your app menu to start it again.';
+    const loading = byId('course-coverage').querySelector('.coverage-loading');
+    if (loading) loading.textContent = 'Start the guide to check course coverage.';
+    for (const button of byId('storage-entries').querySelectorAll('button')) button.disabled = true;
+  } catch (error) {
+    byId('data-error').textContent = error.message;
+    stop.disabled = false;
+  }
+});
 
 function updateSubsections() {
   const units = sections.get(searchCourse.value)?.units || [];
@@ -1319,7 +1265,7 @@ function clearSearch() {
 function refreshSearch() {
   const hash = location.hash;
   const backToLesson = !search.value.trim() && filters.every(filter => !filter.value) && activeWeek &&
-    hash && !['#map', '#progress', '#server', '#exercises'].includes(hash) &&
+    !['#progress', '#server', '#exercises'].includes(hash) &&
     !hash.startsWith('#exercise/') && selectedPath(hash.slice(1)).week === activeWeek;
   const resume = backToLesson ? {item:activeItem, scroll:activeScroll} : undefined;
   render({move:true, resume});
@@ -1380,9 +1326,9 @@ function markNavigation(week, page) {
   if (week) {
     activeWeek = week;
     lastWeekByCourse.set(week.section.id, week);
-    for (const [id, block] of courseBlocks) block.trigger.toggleAttribute('data-active', id === week.section.id);
-    for (const [id, block] of programBlocks) block.trigger.toggleAttribute('data-active', id === week.section.program);
   }
+  for (const [id, block] of courseBlocks) block.trigger.toggleAttribute('data-active', id === week?.section.id);
+  for (const [id, block] of programBlocks) block.trigger.toggleAttribute('data-active', id === week?.section.program);
   for (const link of document.querySelectorAll('.guide-nav a, #weeks a')) {
     const current = link.closest('.guide-nav') ? link.hash === '#' + page : week && link.hash === '#' + week.id;
     if (current) link.setAttribute('aria-current', 'page');
@@ -1395,9 +1341,7 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   const hash = location.hash.slice(1);
   const exercise = hash.match(/^exercise\/(\d+)$/);
   const exercisePage = Boolean(exercise || hash === 'exercises');
-  const page = serverStopped ? 'server' : exercisePage ? 'exercises' :
-    ['progress','server'].includes(hash) ? hash : 'map';
-  const home = page === 'map' && (!hash || hash === 'map');
+  const page = exercisePage ? 'exercises' : hash === 'progress' ? 'progress' : 'map';
   const term = search.value.trim();
   const filterCount = filters.filter(filter => filter.value).length;
   const count = byId('filter-count');
@@ -1406,11 +1350,11 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   const searching = (term || filterCount) && !serverStopped;
   const {week, item} = selectedPath(hash);
   let target = item;
-  studyView = page === 'map' && !home && !searching && Boolean(week);
+  studyView = page === 'map' && !searching && Boolean(week);
   if (studyView) {
     if (move || week !== activeWeek || item) activeItem = item;
     if (resume) activeItem = resume.item;
-    if (move && !preserveMobile) openBranch(week.section);
+    if ((move || resume || !activeWeek) && !preserveMobile) openBranch(week.section);
     target = activeItem;
   }
   content.replaceChildren();
@@ -1418,10 +1362,8 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   activity?.sample();
   try {
     if (searching) await renderSearch(term, generation);
-    else if (page === 'server') await renderServer(generation);
     else if (exercisePage) await renderExercises(exercise?.[1], generation);
     else if (page === 'progress') await renderProgress(generation);
-    else if (home) renderHome();
     else if (week) renderWeek(week, target);
   } catch (error) {
     if (generation === viewGeneration) content.append(el('p', error.message, 'file-source'));
@@ -1443,6 +1385,10 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
     if (mobileView.matches && preserveMobile) saveStudyPosition(week, activeItem, 0);
     else saveVisiblePosition();
   }
+  if (hash === 'server') {
+    history.replaceState(null, '', '#map');
+    openDataDialog();
+  }
 }
 
 function accordion(id, label, extra, className, toggle) {
@@ -1450,8 +1396,9 @@ function accordion(id, label, extra, className, toggle) {
   const trigger = button('', toggle, 'nav-node');
   const arrow = el('span', undefined, 'nav-arrow');
   arrow.setAttribute('aria-hidden', 'true');
-  trigger.append(arrow, el('span', label, 'nav-label'));
+  trigger.append(el('span', label, 'nav-label'));
   if (extra) trigger.append(el('span', extra, 'nav-optional'));
+  trigger.append(arrow);
   trigger.setAttribute('aria-expanded', 'false');
   trigger.setAttribute('aria-controls', 'panel-' + id);
   const panel = el('div', undefined, 'nav-panel');
@@ -1495,23 +1442,25 @@ function buildNav(data) {
     if (!programBlocks.has(program)) {
       const block = accordion(program, programTitles[program], program === 'mit' ? 'Optional' : '',
                               'nav-program', () => toggleProgram(program));
+      block.trigger.prepend(icon('program'));
       nav.append(block.node);
       programBlocks.set(program, block);
     }
     const number = /^(?:ml|dl)-(\d+)$/.exec(section.id)?.[1];
     const label = program === 'fast' ? 'Part ' + section.id.at(-1) + section.title.slice('fast.ai'.length) :
-      program === 'mit' ? 'Introduction to Deep Learning' : (number ? number + '. ' : '') + section.title;
+      program === 'mit' ? 'Introduction to Deep Learning' : section.title;
     const block = accordion(section.id + '-course', label, section.tier === 'optional' && program !== 'mit' ? 'Optional' : '',
                             'nav-course', () => toggleCourse(section));
     const caption = el('span', undefined, 'nav-course-caption');
+    if (number) block.trigger.prepend(el('span', number, 'nav-course-number'));
     const name = block.trigger.querySelector('.nav-label');
     name.replaceWith(caption);
-    const stats = el('span', undefined, 'nav-course-progress');
-    block.progress = el('progress', undefined, 'sr-only');
+    block.stats = el('span', undefined, 'nav-course-progress');
+    block.progress = el('progress');
     block.progress.setAttribute('aria-label', label + ' progress');
     block.count = el('span');
-    stats.append(block.progress, block.count);
-    caption.append(name, stats);
+    block.stats.append(block.progress, block.count);
+    caption.append(name, block.stats);
     courseBlocks.set(section.id, block);
     programBlocks.get(program).body.append(block.node);
     section.steps = [];
@@ -1528,8 +1477,12 @@ function buildNav(data) {
         week.steps.push(step);
       }
       const info = weekLabel(week);
-      const caption = info.type === 'Week' ? 'W' + info.number + ' · ' + info.title : week.title;
-      block.body.append(anchor(caption, '#' + week.id));
+      const link = anchor('', '#' + week.id);
+      link.className = 'nav-week';
+      link.setAttribute('aria-label', week.title);
+      if (info.number) link.append(el('span', (info.type === 'Lab' ? 'Lab' : info.type[0]) + info.number, 'nav-week-number'));
+      link.append(el('span', info.title));
+      block.body.append(link);
     });
     sections.set(section.id, section);
   }
@@ -1537,10 +1490,11 @@ function buildNav(data) {
 
 function navigate(hash, {preserveMobile = false} = {}) {
   saveVisiblePosition();
+  const resume = hash === '#map' && activeWeek ? {item:activeItem, scroll:activeScroll} : undefined;
   clearSearch();
   showSearch(false, false);
   if (hash !== location.hash) history.pushState(null, '', hash);
-  return render({move:true, preserveMobile});
+  return render({move:true, preserveMobile, resume});
 }
 
 document.addEventListener('click', event => {
@@ -1550,6 +1504,7 @@ document.addEventListener('click', event => {
   event.preventDefault();
   nav.classList.remove('expanded');
   byId('toggle').setAttribute('aria-expanded', 'false');
+  if (mobileView.matches && nav.contains(link)) content.focus({preventScroll:true});
   navigate(link.hash);
 });
 searchToggle.addEventListener('click', () => showSearch(searchForm.hidden));
@@ -1583,7 +1538,7 @@ byId('clear-filters').addEventListener('click', () => {
   refreshSearch();
 });
 document.addEventListener('keydown', event => {
-  if (player.open || chooser.open || previewDialog.open) return;
+  if (player.open || chooser.open || previewDialog.open || dataDialog.open) return;
   if (event.key === 'Escape' && !searchForm.hidden) {
     if (byId('search-filters').open) byId('search-filters').open = false;
     else showSearch(false);
@@ -1612,9 +1567,10 @@ if (location.protocol === 'file:') {
   search.closest('.searchbar').hidden = true;
   document.querySelector('.guide-nav').hidden = true;
   document.querySelector('.layout').classList.add('static-file');
+  byId('toggle').hidden = true;
   nav.hidden = true;
 } else request('library').then(async data => {
-  storage = data.storage;
+  renderStorageLocations(data.storage);
   canSave = Array.isArray(data.completed);
   completed = new Set(data.completed || []);
   applyTheme(data.resume.theme);
@@ -1625,19 +1581,21 @@ if (location.protocol === 'file:') {
   videoPositions = data.resume.videos;
   visitedFiles = new Set(data.resume.visited);
   savedItems = new Set(data.resume.saved || []);
+  bookmarks.hidden = !canSave;
+  refreshSavedShelf();
   activeWeek = unitById.get(data.resume.week);
   if (activeWeek) {
     lastWeekByCourse.set(activeWeek.section.id, activeWeek);
-    resumePoint = {week:activeWeek, item:data.resume.item};
     activeScroll = data.resume.scroll;
     lastSavedPosition = [activeWeek.id, data.resume.item || '-', data.resume.scroll ?? '-'].join('/');
   }
   updateProgress();
-  await render({move:Boolean(location.hash)});
+  const resume = activeWeek && ['', '#map', '#server'].includes(location.hash) ? data.resume : undefined;
+  await render({resume, move:!resume && Boolean(location.hash)});
   window.focus();
   if (document.activeElement === document.body) content.focus({preventScroll:true});
   if (canSave) activity = new StudyActivity(request,
-    () => studyView && !watching && !chooser.open && !serverStopped ? activeWeek?.section.id : null,
+    () => studyView && !watching && !chooser.open && !dataDialog.open && !serverStopped ? activeWeek?.section.id : null,
     () => {
       const media = watching?.media;
       return media && !media.paused && !media.ended && !media.seeking && media.readyState >= 3 ? watching.course : null;

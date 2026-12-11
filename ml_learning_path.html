@@ -13,6 +13,7 @@
   <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
   <symbol id="icon-filter" viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 17h10m4 0h2"/><circle cx="11" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></symbol>
   <symbol id="icon-map" viewBox="0 0 24 24"><path d="M4 5h5a3 3 0 0 1 3 3v12a4 4 0 0 0-3-2H4ZM20 5h-5a3 3 0 0 0-3 3m8-3v13h-5a4 4 0 0 0-3 2"/></symbol>
+  <symbol id="icon-program" viewBox="0 0 24 24"><path d="m12 4 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 17l9 5 9-5"/></symbol>
   <symbol id="icon-progress" viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-4m5 4V6m5 10V9"/></symbol>
   <symbol id="icon-server" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="2"/><rect x="4" y="13" width="16" height="6" rx="2"/><path d="M8 8h1m-1 8h1"/></symbol>
   <symbol id="icon-bookmark" viewBox="0 0 24 24"><path d="M6 5h12v15l-6-4-6 4Z"/></symbol>
@@ -25,9 +26,11 @@
     <h1>Machine Learning Study Guide</h1>
   </div>
   <div class="guide-nav" role="navigation" aria-label="Guide pages">
-    <a href="#map" data-route><svg class="icon" aria-hidden="true"><use href="#icon-map"/></svg>Course map</a>
+    <a href="#map" data-route><svg class="icon" aria-hidden="true"><use href="#icon-map"/></svg>Lessons</a>
     <a href="#progress" data-route><svg class="icon" aria-hidden="true"><use href="#icon-progress"/></svg>Progress</a>
-    <a href="#server" data-route><svg class="icon" aria-hidden="true"><use href="#icon-server"/></svg>Data &amp; server</a>
+    <button type="button" class="nav-action" id="data-toggle" aria-haspopup="dialog" aria-controls="data-dialog">
+      <svg class="icon" aria-hidden="true"><use href="#icon-server"/></svg>Data &amp; server
+    </button>
     <button class="header-icon" id="search-toggle" type="button" aria-label="Search courses" title="Search courses (/)" aria-controls="global-search" aria-expanded="false">
       <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
     </button>
@@ -59,14 +62,41 @@
   </form>
 </div></header>
 <div class="layout">
-  <nav id="weeks" class="course-list" aria-label="Courses and lessons"></nav>
+  <button class="mobile" type="button" id="toggle" aria-controls="weeks" aria-expanded="false">Courses</button>
+  <nav id="weeks" class="course-list" aria-label="Courses and lessons">
+    <h2 class="course-list-title">Courses</h2>
+  </nav>
   <main>
-    <button class="mobile" type="button" id="toggle" aria-controls="weeks" aria-expanded="false">Courses</button>
+    <details id="bookmarks" class="saved-shelf" hidden>
+      <summary><svg class="icon" aria-hidden="true"><use href="#icon-bookmark"/></svg>Bookmarks <span id="bookmark-count"></span></summary>
+      <div id="saved-lessons"></div>
+    </details>
     <div id="content" tabindex="-1"><p>Loading courses…</p></div>
   </main>
 </div>
 <div id="celebration" class="celebration" role="status"></div>
 <div id="status" class="status" role="status"></div>
+<dialog id="data-dialog" aria-labelledby="data-title">
+  <div class="dialog-head">
+    <h2 id="data-title">Data &amp; server</h2>
+    <form method="dialog"><button autofocus>Close</button></form>
+  </div>
+  <div class="data-body">
+    <section id="local-server" aria-label="Local server">
+      <p id="server-state" role="status">Server running on this computer.</p>
+      <button id="stop-server" type="button">Stop server</button>
+    </section>
+    <section class="topic" aria-labelledby="coverage-title">
+      <h3 id="coverage-title">Offline course library</h3>
+      <div id="course-coverage"></div>
+    </section>
+    <details class="assets" id="storage-locations">
+      <summary>Storage locations</summary>
+      <div id="storage-entries"></div>
+    </details>
+    <p id="data-error" class="dialog-error" role="alert"></p>
+  </div>
+</dialog>
 <dialog id="app-chooser" aria-labelledby="chooser-title" aria-describedby="chooser-file">
   <div class="dialog-head">
     <h2 id="chooser-title">Open with</h2>

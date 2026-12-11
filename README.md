@@ -34,7 +34,7 @@ To use a separate library or add the app to the Linux menu:
 python3 -B ml_learning_path.py --root "$HOME/Learn/Plan" --install-launcher
 ```
 
-**Data & server** shows the storage locations and can stop the server. From a terminal, run `python3 -B ml_learning_path.py --root "$HOME/Learn/Plan" --stop`.
+Open **Data & server** to view storage locations or stop the server. From a terminal, run `python3 -B ml_learning_path.py --root "$HOME/Learn/Plan" --stop`.
 
 ## Download and restore materials
 
@@ -81,13 +81,13 @@ Official sources
 
 ## Using the guide
 
-The **Course map** opens with your next lesson, a resume button for an in-progress video, and progress for each course. Bookmark lessons from any week or search result to keep them in **Saved lessons**. In a week, use **Hide completed** or **Next unfinished** to move through the remaining work.
+The guide opens where you left off. Bookmark lessons from a week or search results, then open **Bookmarks** above the lesson list to return to them. Use **Hide completed** or **Next unfinished** to move through the remaining work.
 
-Click the search icon in the header or press `/`. Use **Filters** to combine course, subsection, completion status, and material type. Open a program in the sidebar to reveal course titles and their progress meters. Opening an item marks it visited. The checkbox records completion. The theme button remembers your light or dark mode choice.
+Click the search icon in the header or press `/`. Use **Filters** to combine course, subsection, completion status, and material type. Expand a program in the sidebar to see its courses and their progress, then expand a course to see its weeks. Opening an item marks it visited. The checkbox records completion. The theme button remembers your light or dark mode choice.
 
 In a video, press **←** or **→** to seek 10 seconds and **Shift+,** or **Shift+.** to change playback speed. These shortcuts work as soon as the player opens. A seek entered while the video loads runs as soon as its duration is ready. The player shows the jump and the current speed, and you can mark the lesson complete from the player.
 
-Markdown opens in the guide from lessons, exercise folders, and search results. Previews support images relative to the file, linked notes, tables, checklists, footnotes, and math. Use **Open with** to edit the original file in another app.
+Markdown opens in the guide from lessons, exercise folders, and search results. Previews support images relative to the file, linked notes, tables, checklists, footnotes, and math. Select **Open with** from a file’s **⋯** menu to edit it in another app.
 
 The header shows your current study streak and completed item count. A day counts toward the streak when you record study time or complete an item. The progress dashboard shows active time, viewing time, streaks, and completed work. **Daily activity** supports 7-day, 30-day, and all-time views, including cumulative completions. Lesson time stops after two minutes without input. Playback time counts while a video plays in the focused guide.
 
