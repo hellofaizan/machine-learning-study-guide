@@ -80,7 +80,8 @@ class CatalogTests(unittest.TestCase):
         video_key = next(link["resumeKey"] for link in item["links"] if link["action"] == "play")
         with TemporaryDirectory() as state, patch.dict(os.environ, XDG_STATE_HOME=state):
             self.assertEqual(self.library.resume_state(),
-                             {"week": None, "item": None, "scroll": None, "theme": "system", "videos": {}, "visited": []})
+                             {"week": None, "item": None, "scroll": None, "theme": "system", "videos": {},
+                              "visited": [], "saved": []})
             previous_id = next(iter(self.library.legacy_visit_keys))
             with guide.legacy.progress_store() as db:
                 db.execute("INSERT INTO recent_visits VALUES (?, ?)", (str(CATALOG_ROOT / guide.ML_DIR), previous_id))
@@ -97,7 +98,8 @@ class CatalogTests(unittest.TestCase):
             self.library.remember("visited/" + video_key, "1")
             restarted = guide.Library(CATALOG_ROOT)
             self.assertEqual(restarted.resume_state(),
-                             {"week": week, "item": step, "scroll": 419, "theme": "system", "videos": {video_key: 37}, "visited": [video_key]})
+                             {"week": week, "item": step, "scroll": 419, "theme": "system", "videos": {video_key: 37},
+                              "visited": [video_key], "saved": []})
             restarted.remember(video_key, "0")
             self.assertEqual(restarted.resume_state()["videos"][video_key], 0)
             with self.assertRaises(KeyError):
@@ -271,7 +273,31 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request("position/dl-1/w2/other/412", "POST", root)[0], 404)
         self.assertEqual(self.request("position/dl-1/w2/known/412", "POST", root)[0], 200)
         self.assertEqual(json.loads(self.request("library")[2])["resume"],
-                         {"week": "dl-1/w2", "item": "known", "scroll": 412, "theme": "system", "videos": {key: 32}, "visited": [key]})
+                         {"week": "dl-1/w2", "item": "known", "scroll": 412, "theme": "system", "videos": {key: 32},
+                          "visited": [key], "saved": []})
+
+    def test_saved_lessons_are_idempotent_and_scoped_to_the_library(self):
+        origin = {"Origin": self.origin}
+        self.assertEqual(self.request("saved/known/add", "POST")[0], 403)
+        self.assertEqual(self.request("saved/unknown/add", "POST", origin)[0], 404)
+        for _ in range(2):
+            self.assertEqual(self.request("saved/known/add", "POST", origin)[0], 200)
+        self.assertEqual(json.loads(self.request("library")[2])["resume"]["saved"], ["known"])
+        separate = guide.Library(self.root / "other")
+        separate.keys.update(self.library.keys)
+        self.assertEqual(separate.resume_state()["saved"], [])
+        for _ in range(2):
+            self.assertEqual(self.request("saved/known/remove", "POST", origin)[0], 200)
+        self.assertEqual(json.loads(self.request("library")[2])["resume"]["saved"], [])
+
+    def test_offline_coverage_reports_missing_materials(self):
+        status, _, body = self.request("coverage")
+        self.assertEqual(status, 200)
+        coverage = json.loads(body)
+        self.assertEqual([course["key"] for course in coverage], ["ml", "dl", "mit", "fast"])
+        self.assertTrue(all(not course["ready"] for course in coverage))
+        self.assertEqual(coverage[0], {"key": "ml", "ready": False, "videos": 0, "videoTarget": 151,
+                                       "notebooks": 0, "notebookTarget": 68})
 
     def test_vlc_is_an_explicit_native_video_action(self):
         with patch.object(guide, "launch_vlc", return_value="VLC requested") as vlc:

@@ -18,7 +18,9 @@ Download this repository from **Code → Download ZIP**, or clone it with Git. O
 python3 -B download_courses.py --install-launcher
 ```
 
-Open **Machine Learning Study Guide** from the app menu. The guide uses Python 3.11 or newer and your browser. Downloads use curl. VLC and Obsidian are optional desktop integrations.
+Open **Machine Learning Study Guide** from the app menu. Coursera materials need a separate archive import. See [Download and restore materials](#download-and-restore-materials).
+
+The guide uses Python 3.11 or newer and your browser. Downloads use curl. VLC and Obsidian are optional desktop integrations.
 
 Already have the course folders next to the script? Run it directly:
 
@@ -79,6 +81,8 @@ Official sources
 
 ## Using the guide
 
+The **Course map** opens with your next lesson, a resume button for an in-progress video, and progress for each course. Bookmark lessons from any week or search result to keep them in **Saved lessons**. In a week, use **Hide completed** or **Next unfinished** to move through the remaining work.
+
 Click the search icon in the header or press `/`. Use **Filters** to combine course, subsection, completion status, and material type. Open a program in the sidebar to reveal course titles and their progress meters. Opening an item marks it visited. The checkbox records completion. The theme button remembers your light or dark mode choice.
 
 In a video, press **←** or **→** to seek 10 seconds and **Shift+,** or **Shift+.** to change playback speed. These shortcuts work as soon as the player opens. A seek entered while the video loads runs as soon as its duration is ready. The player shows the jump and the current speed, and you can mark the lesson complete from the player.
@@ -86,6 +90,8 @@ In a video, press **←** or **→** to seek 10 seconds and **Shift+,** or **Shi
 Markdown opens in the guide from lessons, exercise folders, and search results. Previews support images relative to the file, linked notes, tables, checklists, footnotes, and math. Use **Open with** to edit the original file in another app.
 
 The header shows your current study streak and completed item count. A day counts toward the streak when you record study time or complete an item. The progress dashboard shows active time, viewing time, streaks, and completed work. **Daily activity** supports 7-day, 30-day, and all-time views, including cumulative completions. Lesson time stops after two minutes without input. Playback time counts while a video plays in the focused guide.
+
+**Data & server** shows each program’s offline lecture and notebook coverage using the same check as `download_courses.py --verify`.
 
 ## Development
 

@@ -33,6 +33,13 @@ DL_DIR = "Deep Learning Specialization"
 MIT_DIR = "MIT 6.S191 - Introduction to Deep Learning"
 FAST_DIR = "fast.ai - Practical Deep Learning for Coders"
 DEFAULT_ROOT = HERE
+PROGRAM_DIRECTORIES = dict(ml=ML_DIR, dl=DL_DIR, mit=MIT_DIR, fast=FAST_DIR)
+OFFLINE_TARGETS = {
+    "ml": ((42, 63, 46), 68),
+    "dl": ((47, 37, 24, 52, 37), 29),
+    "mit": ((9,), 24),
+    "fast": ((9, 17), 113),
+}
 
 ML_URL = "https://www.deeplearning.ai/specializations/machine-learning"
 DL_URL = "https://www.coursera.org/specializations/deep-learning"
@@ -533,6 +540,20 @@ class Library:
             stored = set(db.execute(f"SELECT course_root, item_id FROM completed WHERE course_root IN ({placeholders})", roots))
         return [key for key, record in self.keys.items() if record in stored]
 
+    def offline_coverage(self):
+        coverage = []
+        for key, directory in PROGRAM_DIRECTORIES.items():
+            sections = [section for section in self.sections if section["id"].split("-", 1)[0] == key]
+            counts = [sum(any(link["action"] == "play" for link in item["links"])
+                          for week in section["units"] for item in week["items"]) for section in sections]
+            targets, notebook_target = OFFLINE_TARGETS[key]
+            notebooks = len(visible_files(self.root / directory / "exercise", {".ipynb"}))
+            ready = (len(counts) == len(targets) and all(count >= target for count, target in zip(counts, targets))
+                     and notebooks >= notebook_target)
+            coverage.append(dict(key=key, ready=ready, videos=sum(counts), videoTarget=sum(targets),
+                                 notebooks=notebooks, notebookTarget=notebook_target))
+        return coverage
+
     def resume_state(self):
         with resume_store() as db:
             entries = dict(db.execute("SELECT key, value FROM guide_resume WHERE guide_root = ?", (str(self.root),)))
@@ -552,6 +573,7 @@ class Library:
             "videos": {key: int(value) for key, value in entries.items()
                        if key in self.video_keys and value.isdecimal()},
             "visited": sorted(visited & self.visit_keys),
+            "saved": [key for key in self.keys if "saved/" + key in entries],
         }
 
     def study_position(self, value):
@@ -579,6 +601,16 @@ class Library:
             db.execute("""INSERT INTO guide_resume VALUES (?, ?, ?)
                 ON CONFLICT (guide_root, key) DO UPDATE SET value = excluded.value""",
                        (str(self.root), key, value))
+
+    def save_item(self, item, saved):
+        if item not in self.keys:
+            raise KeyError(item)
+        identity = str(self.root), "saved/" + item
+        with resume_store() as db:
+            if saved:
+                db.execute("INSERT OR IGNORE INTO guide_resume VALUES (?, ?, '1')", identity)
+            else:
+                db.execute("DELETE FROM guide_resume WHERE guide_root = ? AND key = ?", identity)
 
     def set_completed(self, key, completed):
         root, item = self.keys[key]
@@ -737,10 +769,13 @@ def handler_for(library, page, token, host):
                     completed = library.completed()
                     resume = library.resume_state()
                 except (OSError, sqlite3.Error):
-                    completed, resume = None, {"week": None, "item": None, "scroll": None, "theme": "system", "videos": {}, "visited": []}
+                    completed, resume = None, {"week": None, "item": None, "scroll": None, "theme": "system",
+                                               "videos": {}, "visited": [], "saved": []}
                 return self.send_json(200, {"sections": library.sections, "completed": completed,
                                             "exercises": library.exercise_roots, "resume": resume,
                                             "storage": storage_locations(library.root)})
+            if route == "coverage":
+                return self.send_json(200, library.offline_coverage())
             if route == "activity":
                 try:
                     return self.send_json(200, dashboard(library))
@@ -854,6 +889,15 @@ def handler_for(library, page, token, host):
                     return self.send_error(404)
                 except (OSError, sqlite3.Error):
                     return self.send_json(500, {"message": "Could not save your position."})
+                return self.send_json(200, {})
+            match = re.fullmatch(r"saved/([a-z0-9-]{1,100})/(add|remove)", route)
+            if match:
+                try:
+                    library.save_item(match[1], match[2] == "add")
+                except KeyError:
+                    return self.send_error(404)
+                except (OSError, sqlite3.Error):
+                    return self.send_json(500, {"message": "Could not update saved lessons."})
                 return self.send_json(200, {})
             match = re.fullmatch(r"progress/([\w-]+)/(complete|incomplete)", route)
             if match:

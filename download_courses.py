@@ -21,13 +21,7 @@ import zipfile
 import ml_learning_path as guide
 
 
-PROGRAMS = dict(ml=guide.ML_DIR, dl=guide.DL_DIR, mit=guide.MIT_DIR, fast=guide.FAST_DIR)
-EXPECTED = {
-    "ml": ((42, 63, 46), 68),
-    "dl": ((47, 37, 24, 52, 37), 29),
-    "mit": ((9,), 24),
-    "fast": ((9, 17), 113),
-}
+PROGRAMS = guide.PROGRAM_DIRECTORIES
 ARCHIVE_SUFFIXES = (".zip", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".tar")
 
 
@@ -234,24 +228,12 @@ def import_archive(key, source, checksum, root, cache):
 
 
 def verify(root):
-    catalog = guide.Library(root, defer_exercises=True)
-    passed = True
-    for key, folder in PROGRAMS.items():
-        base = root / folder
-        sections = [section for section in catalog.sections
-                    if section["id"] == key or section["id"].startswith(key + "-")]
-        video_counts = tuple(sum(any(link["action"] == "play" for link in item["links"])
-                                 for week in section["units"] for item in week["items"])
-                             for section in sections)
-        notebooks = len(guide.visible_files(base / "exercise", {".ipynb"}))
-        expected_videos, expected_notebooks = EXPECTED[key]
-        ready = (len(video_counts) == len(expected_videos)
-                 and all(count >= expected for count, expected in zip(video_counts, expected_videos))
-                 and notebooks >= expected_notebooks)
-        print(f"{key:4} {'ready' if ready else 'partial':7} {sum(video_counts)}/{sum(expected_videos)} offline lectures, "
-              f"{notebooks}/{expected_notebooks} notebooks")
-        passed &= ready
-    return passed
+    coverage = guide.Library(root, defer_exercises=True).offline_coverage()
+    for program in coverage:
+        state = "ready" if program["ready"] else "partial"
+        print(f"{program['key']:4} {state:7} {program['videos']}/{program['videoTarget']} offline lectures, "
+              f"{program['notebooks']}/{program['notebookTarget']} notebooks")
+    return all(program["ready"] for program in coverage)
 
 
 def assignments(values, parser):

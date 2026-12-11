@@ -41,14 +41,17 @@ let activeWeek;
 let activeItem;
 let activeScroll;
 let lastSavedPosition;
+let resumePoint;
 let positionTimer;
 let studyView = false;
+let hideCompleted = false;
 let videoPositions = {};
 let visitedFiles = new Set();
 let watching;
 let activity;
 let exerciseIndex;
 let completed = new Set();
+let savedItems = new Set();
 let canSave = false;
 let serverStopped = false;
 let viewGeneration = 0;
@@ -59,6 +62,7 @@ let celebrationTimer;
 let audio;
 let streakRequest = 0;
 const savingCompletions = new Set();
+const savingBookmarks = new Set();
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -666,9 +670,12 @@ async function setCompletion(id, next) {
     else completed.delete(id);
     const row = syncCompletion(id);
     updateProgress();
+    const tools = byId('week-progress');
+    if (tools?.dataset.showItem === id) delete tools.dataset.showItem;
+    updateWeekProgress();
     refreshHeaderStreak();
     if (next) celebrateCompletion(step, row, soundReady);
-    if (searchCompletion.value) render();
+    if (searchCompletion.value || (!player.open && byId('saved-lessons'))) render();
   } catch (error) {
     if (player.open) {
       const context = byId('player-context');
@@ -699,8 +706,13 @@ function saveStudyPosition(week = activeWeek, item = activeItem, scroll = studyS
   const position = week.id + '/' + (item || '-') + '/' + (scroll ?? '-');
   if (position === lastSavedPosition) return;
   lastSavedPosition = position;
+  const previous = resumePoint;
+  resumePoint = {week, item};
   request('position/' + position, {method:'POST', keepalive:true}).catch(() => {
-    if (lastSavedPosition === position) lastSavedPosition = undefined;
+    if (lastSavedPosition === position) {
+      lastSavedPosition = undefined;
+      resumePoint = previous;
+    }
   });
 }
 
@@ -722,6 +734,48 @@ function saveVisiblePosition() {
 function schedulePositionSave() {
   clearTimeout(positionTimer);
   positionTimer = setTimeout(saveVisiblePosition, 200);
+}
+
+function syncBookmark(control) {
+  const id = control.dataset.saveItem;
+  const saved = savedItems.has(id);
+  control.setAttribute('aria-pressed', String(saved));
+  control.disabled = savingBookmarks.has(id);
+  control.title = saved ? 'Remove bookmark' : 'Save for later';
+}
+
+function bookmark(item) {
+  const control = button('', async () => {
+    if (savingBookmarks.has(item.id)) return;
+    const save = !savedItems.has(item.id);
+    savingBookmarks.add(item.id);
+    control.disabled = true;
+    try {
+      await request('saved/' + item.id + '/' + (save ? 'add' : 'remove'), {method:'POST'});
+      if (save) savedItems.add(item.id);
+      else savedItems.delete(item.id);
+      const shelf = control.closest('.saved-shelf');
+      refreshSavedShelf();
+      if (shelf) shelf.querySelector('h2').focus({preventScroll:true});
+      note(save ? 'Lesson saved for later.' : 'Bookmark removed.');
+    } catch (error) {
+      note(error.message, true);
+    } finally {
+      savingBookmarks.delete(item.id);
+      document.querySelectorAll('[data-save-item="' + item.id + '"]').forEach(syncBookmark);
+    }
+  }, 'bookmark');
+  control.dataset.saveItem = item.id;
+  control.setAttribute('aria-label', 'Bookmark ' + item.title);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '#icon-bookmark');
+  svg.append(use);
+  control.append(svg);
+  syncBookmark(control);
+  return control;
 }
 
 function studyRow(item, week) {
@@ -758,10 +812,12 @@ function studyRow(item, week) {
   }
   applyVisited(row, item.links[0]?.visitKey);
   row.addEventListener('click', event => {
-    if (event.target.closest('.actions button, .actions a')) rememberStep(week, item);
+    if (event.target.closest('.actions button:not(.bookmark), .actions a')) rememberStep(week, item);
   });
   label.append(title);
-  row.append(label, actions(item.links, item.title, true, item));
+  const controls = actions(item.links, item.title, true, item);
+  if (canSave && item.id) controls.prepend(bookmark(item));
+  row.append(label, controls);
   return row;
 }
 
@@ -784,6 +840,111 @@ function topic(label) {
   return node;
 }
 
+function lessonPath({week, item}) {
+  return '#' + week.id + (item?.id ? '/' + item.id : '');
+}
+
+function nextUnfinished(steps) {
+  return steps.find(step => !step.item.optional && !completed.has(step.item.id)) ||
+    steps.find(step => !completed.has(step.item.id));
+}
+
+function progressMeter(label, steps) {
+  const progress = el('progress', undefined, 'course-completion');
+  progress.max = steps.length || 1;
+  progress.value = trackCount(steps);
+  progress.setAttribute('aria-label', label);
+  return progress;
+}
+
+function refreshSavedShelf(root = byId('saved-lessons')) {
+  if (!root) return;
+  root.replaceChildren();
+  for (const step of studySteps.values()) {
+    const {item, week} = step;
+    if (!savedItems.has(item.id)) continue;
+    const row = el('div', undefined, 'saved-lesson');
+    const details = el('div');
+    details.append(anchor(item.title, lessonPath(step)),
+      el('small', [week.section.title, completed.has(item.id) ? 'Completed' : item.kind].join(' · ')));
+    row.append(details, bookmark(item));
+    root.append(row);
+  }
+  if (!root.childElementCount) root.append(el('p', 'Bookmark any lesson to find it here.', 'file-source'));
+}
+
+function renderHome() {
+  const section = resumePoint?.week.section || sections.values().next().value;
+  const savedStep = studySteps.get(resumePoint?.item);
+  const steps = section?.steps || [];
+  const start = savedStep ? steps.indexOf(savedStep) + 1 : steps.findIndex(step => step.week === resumePoint?.week);
+  const step = (savedStep && !completed.has(savedStep.item.id) ? savedStep :
+    nextUnfinished(steps.slice(Math.max(0, start))) || nextUnfinished(steps)) ||
+    savedStep || (resumePoint && {week:resumePoint.week});
+  const top = el('div', undefined, 'study-home-top');
+  const hero = el('section', undefined, 'study-resume');
+  hero.append(el('p', resumePoint ? 'Continue studying' : 'Start studying', 'eyebrow'));
+  if (step) {
+    const {week, item} = step;
+    hero.append(el('h2', item?.title || weekLabel(week).title),
+      el('p', week.section.title + ' · ' + week.title, 'study-resume-context'));
+    const controls = el('div', undefined, 'study-resume-actions');
+    const video = item?.links.find(link => link.action === 'play');
+    if (video) {
+      const label = () => videoPositions[video.resumeKey] ?
+        'Resume video at ' + duration(videoPositions[video.resumeKey]) : 'Play video';
+      const playButton = button(label(), () => {
+        const wasComplete = completed.has(item.id);
+        rememberStep(week, item);
+        play(video, item.title, item);
+        player.addEventListener('close', () => {
+          if (!playButton.isConnected) return;
+          if (completed.has(item.id) === wasComplete) playButton.textContent = label();
+          else render();
+        }, {once:true});
+      }, 'study-resume-primary');
+      controls.append(playButton);
+    }
+    controls.append(anchor('Go to lesson', lessonPath(step)));
+    hero.append(controls);
+  } else {
+    hero.append(el('h2', 'Choose a course'), el('p', 'Open a course below to see its study materials.'));
+  }
+  top.append(hero);
+  if (canSave) {
+    const shelf = el('section', undefined, 'saved-shelf');
+    const heading = el('h2', 'Saved lessons');
+    heading.tabIndex = -1;
+    const list = el('div');
+    list.id = 'saved-lessons';
+    refreshSavedShelf(list);
+    shelf.append(heading, list);
+    top.append(shelf);
+  }
+  content.append(top);
+
+  for (const program of programBlocks.keys()) {
+    const group = el('section', undefined, 'study-program');
+    const grid = el('div', undefined, 'study-course-grid');
+    group.append(el('h2', programTitles[program]), grid);
+    for (const course of sections.values()) {
+      if (course.program !== program || !course.units.length) continue;
+      const steps = course.steps;
+      const next = nextUnfinished(steps);
+      const card = anchor('', lessonPath(next || {week:lastWeekByCourse.get(course.id) || course.units[0]}));
+      card.className = 'study-course-card';
+      card.append(el('h3', course.title));
+      if (canSave && steps.length) {
+        card.append(el('span', trackCount(steps) + ' / ' + steps.length + ' complete', 'file-source'),
+          progressMeter(course.title + ' progress', steps));
+      }
+      if (next) card.append(el('small', 'Next · ' + next.item.title));
+      grid.append(card);
+    }
+    if (grid.childElementCount) content.append(group);
+  }
+}
+
 function selectedPath(hash) {
   const [id, unit, item] = hash.split('/');
   const week = unitById.get(id + '/' + unit);
@@ -792,6 +953,34 @@ function selectedPath(hash) {
   const section = sections.get(id);
   if (section) return {week:lastWeekByCourse.get(id) || section.units[0]};
   return {week:activeWeek || units[0]};
+}
+
+function updateWeekProgress() {
+  const tools = byId('week-progress');
+  if (!tools) return;
+  const {steps} = activeWeek;
+  const next = nextUnfinished(steps);
+  const count = trackCount(steps);
+  tools.querySelector('progress').value = count;
+  tools.querySelector('.week-tally').textContent = count + ' of ' + steps.length + ' complete';
+  const jump = tools.querySelector('a');
+  jump.hidden = !next;
+  if (next) jump.href = lessonPath(next);
+  const toggle = tools.querySelector('button');
+  toggle.setAttribute('aria-pressed', String(hideCompleted));
+  const list = byId('week-lessons');
+  for (const group of list.children) {
+    let visible = false;
+    for (const row of group.querySelectorAll('.row')) {
+      const id = row.id.slice(5);
+      const hide = hideCompleted && tools.dataset.showItem !== id && completed.has(id);
+      if (hide && row.contains(document.activeElement)) (next ? jump : toggle).focus({preventScroll:true});
+      row.hidden = hide;
+      visible ||= !row.hidden;
+    }
+    group.hidden = !visible;
+  }
+  byId('week-all-done').hidden = !(hideCompleted && [...list.children].every(group => group.hidden));
 }
 
 function renderWeek(week, focusItem) {
@@ -805,6 +994,26 @@ function renderWeek(week, focusItem) {
   if (!links.length) links.push(...section.links);
   if (section.source) links.push({label:'Official course ↗', action:'external', url:section.source});
   content.append(heading(courseLabel + period + tier, info.title, '', links));
+  const list = el('div');
+  list.id = 'week-lessons';
+  if (canSave && week.steps.length) {
+    const tools = el('div', undefined, 'week-progress');
+    tools.id = 'week-progress';
+    if (focusItem) tools.dataset.showItem = focusItem;
+    const tally = el('span', undefined, 'week-tally');
+    tally.setAttribute('role', 'status');
+    const meter = el('div', undefined, 'week-meter');
+    meter.append(tally, progressMeter('Week progress', week.steps));
+    const toggle = button('Hide completed', () => {
+      hideCompleted = !hideCompleted;
+      delete tools.dataset.showItem;
+      updateWeekProgress();
+    });
+    toggle.setAttribute('aria-controls', list.id);
+    tools.append(meter, toggle, anchor('Next unfinished ↓', '#' + week.id));
+    content.append(tools);
+  }
+  content.append(list);
   let currentGroup, previousGroup;
   const visible = week.items;
   for (const item of visible) {
@@ -812,11 +1021,16 @@ function renderWeek(week, focusItem) {
     if (group !== previousGroup) {
       currentGroup = topic(group);
       previousGroup = group;
-      content.append(currentGroup);
+      list.append(currentGroup);
     }
     currentGroup.append(studyRow(item, week));
   }
-  if (!visible.length) content.append(el('p', 'No study steps match this filter.', 'file-source'));
+  const allDone = el('p', 'You’ve completed every item in this lesson list.', 'file-source');
+  allDone.id = 'week-all-done';
+  allDone.hidden = true;
+  content.append(allDone);
+  if (!visible.length) content.append(el('p', 'No study steps are listed here.', 'file-source'));
+  updateWeekProgress();
   const exerciseFolder = (week.links || []).find(link => link.action === 'browse');
   if (exerciseFolder) content.append(supportingFiles(exerciseFolder));
   if (section.links.length && week.links?.length) {
@@ -1010,10 +1224,7 @@ async function renderProgress(generation) {
     const row = week ? anchor('', '#' + week.id) : el('div');
     row.className = 'row progress-course-link';
     const count = trackCount(steps);
-    const completion = el('progress', undefined, 'course-completion');
-    completion.max = steps.length || 1;
-    completion.value = count;
-    completion.setAttribute('aria-label', section.title + ' progress');
+    const completion = progressMeter(section.title + ' progress', steps);
     const lead = el('div', undefined, 'course-stat');
     const title = el('span', section.title, 'title');
     if (section.tier === 'optional') title.append(el('span', 'Optional', 'tag'));
@@ -1024,7 +1235,7 @@ async function renderProgress(generation) {
   content.append(group);
 }
 
-function renderServer() {
+async function renderServer(generation) {
   content.append(heading('', 'Data and server',
     'Closing the browser tab leaves the local server running. Stop it here when you are done.'));
   const controls = topic('Local server');
@@ -1049,7 +1260,7 @@ function renderServer() {
   controls.append(row);
   content.append(controls);
   const locations = topic('Stored on this computer');
-  for (const [key, label] of [['progress','Progress, visited files, study position, and video resume points'], ['courses','Course folders'],
+  for (const [key, label] of [['progress','Progress, bookmarks, and study history'], ['courses','Course folders'],
     ['launcher','App-menu entry'], ['runtime','Temporary server files']]) {
     if (!storage[key]) continue;
     const line = el('div', undefined, 'row');
@@ -1061,7 +1272,34 @@ function renderServer() {
     line.append(value, open);
     locations.append(line);
   }
-  content.append(locations);
+  if (serverStopped) {
+    content.append(locations);
+    return;
+  }
+  const downloads = topic('Offline course library');
+  const loading = el('p', 'Checking course coverage…', 'row file-source');
+  downloads.append(loading);
+  content.append(downloads, locations);
+  try {
+    const coverage = await request('coverage');
+    if (generation !== viewGeneration || serverStopped) return;
+    for (const course of coverage) {
+      const row = el('div', undefined, 'row coverage-row');
+      const details = el('div');
+      details.append(el('span', programTitles[course.key], 'title'),
+        el('small', course.videos + '/' + course.videoTarget + ' lectures · ' +
+           course.notebooks + '/' + course.notebookTarget + ' notebooks'));
+      row.append(details, el('span', course.ready ? 'Ready offline' : 'Materials missing',
+                            'coverage-status ' + (course.ready ? 'ready' : 'partial')));
+      downloads.append(row);
+    }
+    loading.remove();
+    if (coverage.some(course => !course.ready)) {
+      downloads.append(el('p', 'Reopen the guide after importing course materials to refresh its lecture catalog.', 'row file-source'));
+    }
+  } catch (error) {
+    loading.textContent = 'Course coverage unavailable. ' + error.message;
+  }
 }
 
 function updateSubsections() {
@@ -1079,10 +1317,10 @@ function clearSearch() {
 }
 
 function refreshSearch() {
+  const hash = location.hash;
   const backToLesson = !search.value.trim() && filters.every(filter => !filter.value) && activeWeek &&
-    selectedPath(location.hash.slice(1)).week === activeWeek &&
-    !['#progress', '#server', '#exercises'].includes(location.hash) &&
-    !location.hash.startsWith('#exercise/');
+    hash && !['#map', '#progress', '#server', '#exercises'].includes(hash) &&
+    !hash.startsWith('#exercise/') && selectedPath(hash.slice(1)).week === activeWeek;
   const resume = backToLesson ? {item:activeItem, scroll:activeScroll} : undefined;
   render({move:true, resume});
 }
@@ -1159,6 +1397,7 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   const exercisePage = Boolean(exercise || hash === 'exercises');
   const page = serverStopped ? 'server' : exercisePage ? 'exercises' :
     ['progress','server'].includes(hash) ? hash : 'map';
+  const home = page === 'map' && (!hash || hash === 'map');
   const term = search.value.trim();
   const filterCount = filters.filter(filter => filter.value).length;
   const count = byId('filter-count');
@@ -1167,7 +1406,7 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   const searching = (term || filterCount) && !serverStopped;
   const {week, item} = selectedPath(hash);
   let target = item;
-  studyView = page === 'map' && !searching && Boolean(week);
+  studyView = page === 'map' && !home && !searching && Boolean(week);
   if (studyView) {
     if (move || week !== activeWeek || item) activeItem = item;
     if (resume) activeItem = resume.item;
@@ -1179,16 +1418,26 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
   activity?.sample();
   try {
     if (searching) await renderSearch(term, generation);
-    else if (page === 'server') renderServer();
+    else if (page === 'server') await renderServer(generation);
     else if (exercisePage) await renderExercises(exercise?.[1], generation);
     else if (page === 'progress') await renderProgress(generation);
+    else if (home) renderHome();
     else if (week) renderWeek(week, target);
   } catch (error) {
     if (generation === viewGeneration) content.append(el('p', error.message, 'file-source'));
   }
   if (generation !== viewGeneration) return;
-  if (resume?.scroll != null) moveStudyPane(resume.scroll);
-  else if ((resume || move) && target && studyView) byId('step-' + target)?.scrollIntoView({block:'center'});
+  if (studyView && resume?.scroll != null) moveStudyPane(resume.scroll);
+  else if ((resume || move) && target && studyView) {
+    const row = byId('step-' + target);
+    if (row) {
+      row.scrollIntoView({block:'center'});
+      if (move && document.activeElement === document.body) {
+        row.tabIndex = -1;
+        row.focus({preventScroll:true});
+      }
+    }
+  }
   else if (move && !(mobileView.matches && preserveMobile)) moveStudyPane(0);
   if (move && studyView) {
     if (mobileView.matches && preserveMobile) saveStudyPosition(week, activeItem, 0);
@@ -1269,12 +1518,14 @@ function buildNav(data) {
     section.units.forEach((week, index) => {
       week.id = section.id + '/w' + (index + 1);
       week.section = section;
+      week.steps = [];
       units.push(week);
       unitById.set(week.id, week);
       for (const item of week.items) if (item.id) {
         const step = {week, item};
         studySteps.set(item.id, step);
         section.steps.push(step);
+        week.steps.push(step);
       }
       const info = weekLabel(week);
       const caption = info.type === 'Week' ? 'W' + info.number + ' · ' + info.title : week.title;
@@ -1286,11 +1537,10 @@ function buildNav(data) {
 
 function navigate(hash, {preserveMobile = false} = {}) {
   saveVisiblePosition();
-  const resume = hash === '#map' && activeWeek ? {item:activeItem, scroll:activeScroll} : undefined;
   clearSearch();
   showSearch(false, false);
   if (hash !== location.hash) history.pushState(null, '', hash);
-  return render({move:true, preserveMobile, resume});
+  return render({move:true, preserveMobile});
 }
 
 document.addEventListener('click', event => {
@@ -1374,16 +1624,16 @@ if (location.protocol === 'file:') {
   searchKind.append(new Option('Supporting file', 'file'));
   videoPositions = data.resume.videos;
   visitedFiles = new Set(data.resume.visited);
+  savedItems = new Set(data.resume.saved || []);
   activeWeek = unitById.get(data.resume.week);
   if (activeWeek) {
     lastWeekByCourse.set(activeWeek.section.id, activeWeek);
+    resumePoint = {week:activeWeek, item:data.resume.item};
     activeScroll = data.resume.scroll;
     lastSavedPosition = [activeWeek.id, data.resume.item || '-', data.resume.scroll ?? '-'].join('/');
   }
-  const resume = activeWeek && ['', '#map'].includes(location.hash) ? data.resume : undefined;
-  if (resume) openBranch(activeWeek.section);
   updateProgress();
-  await render({resume, move:!resume && Boolean(location.hash)});
+  await render({move:Boolean(location.hash)});
   window.focus();
   if (document.activeElement === document.body) content.focus({preventScroll:true});
   if (canSave) activity = new StudyActivity(request,
