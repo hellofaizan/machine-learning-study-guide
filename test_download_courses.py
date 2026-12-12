@@ -1,10 +1,15 @@
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import stat
 from tempfile import TemporaryDirectory
 import unittest
 import zipfile
 
-from download_courses import archives_in, import_archive, merge, sha256, unpack
+from download_courses import (
+    archives_in, course_parser, download, guide, import_archive, merge, sha256, source_manifest,
+    unpack, video_jobs,
+)
 
 
 class ImportTests(unittest.TestCase):
@@ -77,6 +82,37 @@ class ImportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Multiple archives"):
             archives_in(self.root)
         self.assertEqual(archives_in(self.root, {"ml"}), {"dl": str(self.root / "dl.tar.gz")})
+
+
+class DownloadSourcesTests(unittest.TestCase):
+    def test_sources_cover_every_catalog_video(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        jobs = dict(video_jobs(root, source_manifest(), ("ml", "mit", "fast")))
+        catalog = guide.legacy.COURSE
+        expected_ml = {
+            root / guide.ML_DIR / catalog["paths"][row["path"]]
+            for course in catalog["courses"] for week in course["weeks"]
+            for group in week["groups"] for row in group["rows"] if row["kind"] == "video"
+        }
+        self.assertEqual({path for path in jobs if path.is_relative_to(root / guide.ML_DIR)}, expected_ml)
+        self.assertEqual(len(jobs), len(expected_ml) + 9 + 26)
+        self.assertTrue(all(jobs.values()))
+
+        existing = next(iter(expected_ml))
+        existing.parent.mkdir(parents=True)
+        existing.write_bytes(b"studying")
+        self.assertNotIn(existing, dict(video_jobs(root, source_manifest(), ("ml",))))
+
+    def test_verify_selected_program_reports_incomplete_without_creating_cache(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        parser = course_parser()
+        args = parser.parse_args(["--root", str(root), "--verify", "--only", "dl"])
+        output = StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(download(args, parser), 2)
+        self.assertEqual(len(output.getvalue().splitlines()), 1)
+        self.assertTrue(output.getvalue().startswith("dl"))
+        self.assertFalse((root / ".course-downloads").exists())
 
 
 if __name__ == "__main__":

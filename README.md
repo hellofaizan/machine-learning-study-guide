@@ -18,13 +18,11 @@ Download this repository from **Code → Download ZIP**, or clone it with Git. F
 python3 -B setup_study_guide.py
 ```
 
-Setup creates an isolated Python 3.12 environment in `.venv`, installs Jupyter Notebook and common course packages, downloads MIT and fast.ai materials, and adds **Machine Learning Study Guide** to your app menu. It can install Python 3.12 automatically. Rerunning setup keeps existing course files and refreshes the launcher.
+Setup creates an isolated Python 3.12 environment in `.venv`, installs Jupyter Notebook and common course packages, downloads all four course libraries, and adds **Machine Learning Study Guide** to your app menu. It can install Python 3.12 automatically. Rerunning setup keeps existing course files and refreshes the launcher.
 
 Open **Machine Learning Study Guide** from your app menu. Clicking **Open** on a notebook launches it in Jupyter Notebook in your browser. The guide starts a local Notebook server on the first click and stops it along with the guide. Save any open notebooks before selecting **Stop server**.
 
-Setup needs Python 3.11 or newer with `venv` and `ensurepip`, curl, and several GB of free space for the packages. It installs CPU builds for the shared environment. Some labs also use their own datasets, cloud credentials, GPU runtimes, or older package versions. Follow the instructions in those notebooks. VLC and Obsidian are optional desktop integrations.
-
-The Machine Learning Specialization and Deep Learning Specialization are imported from Coursera archives you supply using `--archives-dir` or `--archive`. See [Download and restore materials](#download-and-restore-materials).
+Setup needs Python 3.11 or newer with `venv` and `ensurepip`, plus the download tools below. It installs CPU builds for the shared environment. Some labs also use their own cloud credentials, GPU runtimes, or older package versions. Follow the instructions in those notebooks. VLC and Obsidian are optional desktop integrations.
 
 Already have the course folders? Set up Jupyter and the launcher while skipping public downloads:
 
@@ -48,15 +46,36 @@ Open **Data & server** to view storage locations or stop the server. From a term
 
 ## Download and restore materials
 
-Fetch MIT’s nine 2026 slide decks and lab repository, the fast.ai Part 1 and Part 2 notebooks, and the fast.ai book notebooks for personal study:
+To download the courses without installing Jupyter or the launcher, run this from the project folder on Linux.
 
 ```sh
-python3 -B download_courses.py --root "$HOME/Learn/Plan"
+python3 -B download_courses.py
 ```
 
-The repository snapshots are pinned to Git revisions. The script caches transfers in `.course-downloads`, retries transient failures, resumes when a server supports byte ranges, and leaves existing course files in place. Run it again after an interruption. The guide links to the official online MIT and fast.ai lectures until matching offline videos are present.
+Install `curl`, `aria2c` (package `aria2`), a recent `yt-dlp`, and FFmpeg first. Use a JavaScript runtime supported by yt-dlp, such as Node.js 22 or newer or Deno. Allow about 30 GB of free disk space for a fresh library and temporary downloads.
 
-For a fully offline library, bring course folders from your existing library or import ZIP or tar archives you have authorized access to. Use Coursera’s own download and lab export controls for files available with your enrollment. The two Coursera specializations require supplied archives for automatic import. Each archive may have an enclosing folder.
+| Key | Program | Offline material |
+| --- | --- | --- |
+| `ml` | Andrew Ng’s Machine Learning Specialization | All three courses and 151 videos, including the optional calculus, PCA, and interview videos. Annotated slides, starter notebooks, optional labs, and their bundled data. |
+| `dl` | Andrew Ng’s Deep Learning Specialization | All five courses and 197 lectures, plus the archive’s captions and transcripts. Exercises, datasets, and annotated slides. |
+| `mit` | MIT 6.S191, 2026 | Nine lectures, nine slide decks, and labs. |
+| `fast` | fast.ai Practical Deep Learning for Coders | Parts 1 and 2 with 26 videos, including the ethics lecture. Course notebooks and the fast.ai book notebooks. |
+
+Machine Learning lectures come from DeepLearning.AI and Stanford Online. MIT and fast.ai lectures come from their official channels. Deep Learning lectures come from a pinned BitTorrent archive. The Deep Learning torrent needs reachable peers. Run the same command after an interruption. It reuses partial transfers in `.course-downloads`, skips completed videos and lab files, and preserves existing study files.
+
+| Option | What it does |
+| --- | --- |
+| `--verify` | Report the local lecture and notebook counts without using the network. |
+| `--skip-videos` | Download exercises, data, and slides only. |
+| `--only dl fast` | Download or verify the named programs only. Use any of `ml`, `dl`, `mit`, and `fast`. |
+| `--root /path/to/library` | Save the library and download cache somewhere else. |
+| `--skip-public` | Use only local files or explicitly supplied archives. |
+
+A normal download exits successfully when the selected programs meet the guide’s offline coverage check. Transfer errors return status 1 and incomplete coverage returns status 2. The check counts local videos and notebooks. Some Coursera readings, quizzes, captions, and grading features are available through the enrolled course or your own export.
+
+### Import your own archives
+
+If you already have course folders or ZIP and tar archives, you can restore them in the same run. Each archive may have an enclosing folder.
 
 | Key | Target folder | Archive layout inside the enclosing folder |
 | --- | --- | --- |
@@ -83,11 +102,13 @@ python3 -B download_courses.py --root "$HOME/Learn/Plan" --verify
 
 For a direct HTTPS archive, provide its SHA-256 as `--sha256 dl=<64 hexadecimal characters>` alongside `--archive dl=<URL>`. Run `sha256sum /path/to/archive` on the trusted original if you host it yourself. Leave enough space for the transfer and extracted files. Failed archive validation leaves the destination untouched. A run of `--verify` checks offline lecture coverage and notebook presence for all four programs and exits with status 2 when a library is partial.
 
-Official sources
+Course sites and sources
 
 - [MIT 6.S191 lectures and slides](https://introtodeeplearning.com/) and [MIT lab materials](https://github.com/MITDeepLearning/introtodeeplearning)
 - [fast.ai Part 1](https://github.com/fastai/course22), [Part 2](https://github.com/fastai/course22p2), and [book notebooks](https://github.com/fastai/fastbook)
-- [Machine Learning Specialization](https://www.deeplearning.ai/courses/machine-learning-specialization/) and [Deep Learning Specialization](https://www.deeplearning.ai/specializations/deep-learning/)
+- [Machine Learning Specialization and annotated slides](https://www.deeplearning.ai/specializations/machine-learning#course-slides), [official Course 1 playlist](https://www.youtube.com/playlist?list=PLkDaE6sCZn6FNC6YRfRQc_FbeQrF8BwGI), and [starter exercises](https://github.com/karkir0003/ML-Specialization-Coursera)
+- [Deep Learning Specialization](https://www.deeplearning.ai/specializations/deep-learning/) and [starter exercises with dataset links](https://github.com/karkir0003/Deep-Learning-Specialization-Coursera)
+- [Pinned video and data sources](catalog/course-sources.json)
 
 ## Using the guide
 

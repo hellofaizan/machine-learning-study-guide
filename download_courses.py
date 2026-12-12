@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Download public materials and import authorized offline course archives."""
+"""Download the study guide’s offline course library or import local archives."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from dataclasses import dataclass
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -15,13 +16,14 @@ import subprocess
 import sys
 import tarfile
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 import zipfile
 
 import ml_learning_path as guide
 
 
 PROGRAMS = guide.PROGRAM_DIRECTORIES
+DOWNLOAD_ERRORS = (OSError, ValueError, zipfile.BadZipFile, tarfile.TarError, subprocess.CalledProcessError)
 ARCHIVE_SUFFIXES = (".zip", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".tar")
 
 
@@ -39,7 +41,13 @@ def github(repo, revision):
 
 
 def public_packages(root):
-    mit, fast = (root / PROGRAMS[key] for key in ("mit", "fast"))
+    ml, dl, mit, fast = (root / PROGRAMS[key] for key in PROGRAMS)
+    yield Package("Machine Learning Specialization exercises",
+                  github("karkir0003/ML-Specialization-Coursera", "31d01b28e0e76632c67a8db84974118bec9df946"),
+                  ml / "exercise", "Course 1 - Supervised Machine Learning (Regression and Classification)/Week 3/labs/C1_W3_Lab08_Overfitting_Soln.ipynb")
+    yield Package("Deep Learning Specialization exercises",
+                  github("karkir0003/Deep-Learning-Specialization-Coursera", "70fa1f349e6e82c019197e3007505f016e43d9d4"),
+                  dl / "exercise", "Course 5 - Sequence Models")
     yield Package("MIT labs", github("MITDeepLearning/introtodeeplearning", "e44754eac7a61d489fb07a68245bfbb290823228"),
                   mit / "exercise", "lab3/LLM_Finetuning.ipynb")
     yield Package("fast.ai Part 1", github("fastai/course22", "230390584ba5b990e20487d68681a9ec5b258eff"),
@@ -227,8 +235,252 @@ def import_archive(key, source, checksum, root, cache):
         merge(staged, root / PROGRAMS[key])
 
 
-def verify(root):
-    coverage = guide.Library(root, defer_exercises=True).offline_coverage()
+def source_manifest():
+    return json.loads((guide.HERE / "catalog" / "course-sources.json").read_text())
+
+
+def present(path):
+    return path.is_file() and path.stat().st_size > 0
+
+
+def publish_file(staged, target, root):
+    for parent in target.relative_to(root).parents:
+        if (root / parent).is_symlink():
+            raise OSError(f"Destination is a symbolic link: {root / parent}")
+    if target.is_symlink():
+        raise OSError(f"Destination is a symbolic link: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(staged, target)
+    except FileExistsError:
+        if not present(target):
+            raise OSError(f"Expected a nonempty file: {target}") from None
+
+
+def video_jobs(root, manifest, programs):
+    if "ml" in programs:
+        ml = root / PROGRAMS["ml"]
+        for index, sources in manifest["ml_videos"].items():
+            path = ml / guide.legacy.COURSE["paths"][int(index)]
+            if not present(path):
+                yield path, sources
+    for key in ("mit", "fast"):
+        if key not in programs:
+            continue
+        program = root / PROGRAMS[key] / "lectures"
+        if key == "mit":
+            videos = [(program, f"{n:02d}", title, video_id)
+                      for n, (title, video_id) in enumerate(guide.MIT_LECTURES, 1)]
+        else:
+            videos = [(program / f"Part {part}", prefix,
+                       "Data ethics" if prefix == "08a" else guide.FAST_TITLES[int(prefix) - 1],
+                       video_id)
+                      for part, entries in enumerate(manifest["fast_videos"], 1)
+                      for prefix, video_id in entries.items()]
+        for folder, prefix, title, video_id in videos:
+            if not any(present(path) for path in folder.glob(f"{prefix} *")
+                       if path.suffix.lower() in guide.VIDEO_SUFFIX):
+                yield folder / f"{prefix} - {title}.mp4", [f"https://www.youtube.com/watch?v={video_id}"]
+
+
+def install_video(path, sources, root, cache):
+    failures = []
+    stream_sources = []
+    for url in sources:
+        if urlsplit(url).hostname != "video.deeplearning.ai":
+            stream_sources.append(url)
+            continue
+        try:
+            video = https_file(url, cache)
+            with video.open("rb") as file:
+                if file.read(8)[4:] != b"ftyp":
+                    video.unlink()
+                    raise ValueError("The official video URL did not return an MP4.")
+            publish_file(video, path, root)
+            video.unlink()
+            return
+        except (ValueError, OSError) as error:
+            failures.append(str(error))
+    if not stream_sources:
+        raise OSError(failures[-1] if failures else "No video source was configured.")
+    if not shutil.which("yt-dlp") or not shutil.which("ffmpeg"):
+        raise OSError("Install yt-dlp and FFmpeg to download the streaming sources.")
+    job_id = hashlib.sha256(str(path.relative_to(root)).encode()).hexdigest()
+    stage = cache / "videos" / job_id
+    stage.mkdir(parents=True, exist_ok=True)
+    command = ["yt-dlp", "--ignore-config", "--no-playlist", "--no-overwrites",
+               "--no-progress", "--socket-timeout", "20", "--retries", "2",
+               "--fragment-retries", "2", "--concurrent-fragments", "4",
+               "--abort-on-unavailable-fragments", "--merge-output-format", "mp4"]
+    if shutil.which("node"):
+        command += ["--js-runtimes", "node", "--remote-components", "ejs:github"]
+    for url in stream_sources:
+        # Keep partial files separate when switching mirrors.
+        name = hashlib.sha256(url.encode()).hexdigest()[:16]
+        mp4 = "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]"
+        hls = "bv[ext=mp4][protocol*=m3u8]+ba[protocol*=m3u8][language^=en]"
+        http = "bv*[ext=mp4]+ba[ext=m4a][language^=en]"
+        formats = [(720, f"{hls}/{http}/{mp4}"), (360, f"{http}/{hls}/{mp4}")]
+        for attempt, (resolution, format_spec) in enumerate(formats):
+            stem = stage / f"{name}-{attempt}"
+            result = subprocess.run(
+                [*command, "-S", f"vcodec:h264,res:{resolution}", "-f", format_spec,
+                 "-o", f"{stem}.%(ext)s", "--", url],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            )
+            video = stem.with_suffix(".mp4")
+            if not result.returncode and present(video):
+                publish_file(video, path, root)
+                shutil.rmtree(stage)
+                return
+            failures.extend(line for line in result.stderr.splitlines() if line.startswith("ERROR:"))
+    detail = failures[-1] if failures else "yt-dlp produced no MP4"
+    raise OSError(detail)
+
+
+def dl_torrent_files(aria, metadata, info_hash, course_folders):
+    result = subprocess.run([*aria, "--show-files", str(metadata)], capture_output=True, text=True, check=True,
+                            env={**os.environ, "LC_ALL": "C"})
+    if f"Info Hash: {info_hash}" not in result.stdout.splitlines():
+        raise ValueError("The torrent metadata has a different info hash.")
+    rows = re.findall(r"^\s*\d+\|\./([^\n]+)\n\s*\|[^\n]+?\(([0-9,]+)\)\s*$",
+                      result.stdout, re.MULTILINE)
+    files = {}
+    for name, size in rows:
+        path = archive_path(name)
+        if (len(path.parts) < 3 or path.parts[0] != "Coursera - Deep Learning Specialization"
+                or path.parts[1] not in course_folders or path in files):
+            raise ValueError(f"Unexpected torrent path: {path}")
+        files[path] = int(size.replace(",", ""))
+    if len(files) != 1042 or {path.parts[1] for path in files} != set(course_folders):
+        raise ValueError("The torrent metadata is missing Deep Learning Specialization files.")
+    return files
+
+
+def install_dl_lectures(root, cache, manifest):
+    folders = dict(zip(manifest["dl_torrent"]["slugs"],
+                       (f"{n}. {title}" for n, (title, _) in enumerate(guide.DL_COURSES, 1)), strict=True))
+    destination = root / PROGRAMS["dl"]
+    if all(sum(1 for path in guide.visible_files(destination / name / "lectures", guide.VIDEO_SUFFIX)
+               if not path.name.endswith("-extended-description-mixed.mp4") and present(path)) >= target
+           for name, target in zip(folders.values(), guide.OFFLINE_TARGETS["dl"][0], strict=True)):
+        return
+    if not shutil.which("aria2c"):
+        raise OSError("Install aria2 to download the Deep Learning Specialization lectures.")
+    cache = cache / "dl-torrent"
+    cache.mkdir(exist_ok=True)
+    info_hash = manifest["dl_torrent"]["hash"]
+    metadata = cache / (info_hash + ".torrent")
+    aria = ["aria2c", "--no-conf", f"--dir={cache}", f"--dht-file-path={cache / 'dht.dat'}",
+            "--seed-time=0", "--bt-stop-timeout=90", "--summary-interval=30",
+            "--console-log-level=warn", "--file-allocation=none", "--auto-file-renaming=false"]
+    if not metadata.is_file():
+        tracker = "&tr=".join(quote(url, safe="") for url in manifest["dl_torrent"]["trackers"])
+        magnet = f"magnet:?xt=urn:btih:{info_hash}&tr={tracker}"
+        if subprocess.run([*aria, "--bt-metadata-only=true", "--bt-save-metadata=true", magnet]).returncode:
+            raise OSError("Could not fetch torrent metadata. Rerun when peers are available.")
+    files = dl_torrent_files(aria, metadata, info_hash, folders)
+    required = sum(max(0, size - ((cache / path).stat().st_size if (cache / path).is_file() else 0))
+                   for path, size in files.items())
+    if shutil.disk_usage(cache).free < required:
+        raise OSError(f"Free at least {required / 1024**3:.1f} GiB for the remaining torrent files.")
+    if subprocess.run([*aria, "--continue=true", "--check-integrity=true", str(metadata)]).returncode:
+        raise OSError("The torrent is incomplete. Rerun to resume when peers are available.")
+    for path, size in files.items():
+        if not (cache / path).is_file() or (cache / path).stat().st_size != size:
+            raise ValueError(f"Missing or incomplete torrent file: {path}")
+    for path in files:
+        target = destination / folders[path.parts[1]] / "lectures" / Path(*path.parts[2:])
+        publish_file(cache / path, target, root)
+    shutil.rmtree(cache / "Coursera - Deep Learning Specialization")
+
+
+def install_data_file(path, url, size, root, cache):
+    if present(path):
+        return
+    asset = https_file(url, cache)
+    if asset.stat().st_size != size:
+        asset.unlink()
+        raise ValueError(f"Source returned an unexpected file size for {path.name}.")
+    publish_file(asset, path, root)
+    asset.unlink()
+
+
+def install_ml_supplemental(root, cache, manifest):
+    program = root / PROGRAMS["ml"]
+    assets = [(program / "exercise" / relative, url, size)
+              for relative, url, size in manifest["ml_optional_files"]]
+    assets.extend((program / relative, url, size) for relative, url, size in manifest["ml_slide_files"])
+    jobs = ((path.name, install_data_file, (path, url, size, root, cache))
+            for path, url, size in assets if not present(path))
+    if run_downloads(jobs, report_success=False):
+        raise OSError("Some Machine Learning optional labs or slides are missing.")
+
+
+def install_dl_data(root, cache, manifest):
+    exercise = root / PROGRAMS["dl"] / "exercise"
+    errors = False
+    for directory, url, marker, count in manifest["dl_data_archives"]:
+        destination = exercise / directory
+        if present(destination / marker) and sum(p.is_file() for p in destination.rglob("*")) >= count:
+            continue
+        try:
+            archive = https_file(url, cache)
+            with TemporaryDirectory(dir=cache) as scratch:
+                stage = Path(scratch)
+                try:
+                    unpack(archive, stage)
+                    content = top_folder(stage, marker)
+                    if sum(p.is_file() for p in content.rglob("*")) < count:
+                        raise ValueError("Dataset archive is incomplete.")
+                except (ValueError, OSError, zipfile.BadZipFile, tarfile.TarError):
+                    archive.unlink(missing_ok=True)
+                    raise
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                merge(content, destination)
+            archive.unlink()
+        except DOWNLOAD_ERRORS as error:
+            print(f"Deep Learning dataset {directory}: {error}", flush=True)
+            errors = True
+
+    jobs = ((Path(relative).name, install_data_file, (
+                exercise / relative, f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t",
+                size, root, cache,
+            )) for relative, file_id, size in manifest["dl_data_files"] if not present(exercise / relative))
+    errors |= run_downloads(jobs, workers=6, report_success=False)
+    if errors:
+        raise OSError("Some Deep Learning lab data is missing. Rerun to retry.")
+
+
+def copy_dl_slides(root):
+    program = root / PROGRAMS["dl"]
+    for number, (name, _) in enumerate(guide.DL_COURSES, 1):
+        for slide in sorted((program / "exercise").glob(f"Course {number} - */Week */notes/C{number}_W*.pdf")):
+            destination = program / f"{number}. {name}" / "slides" / slide.name
+            if not present(destination):
+                publish_file(slide, destination, root)
+
+
+def run_downloads(jobs, *, workers=5, report_success=True):
+    failed = False
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = {pool.submit(action, *args): name for name, action, args in jobs}
+        for job in as_completed(pending):
+            name = pending[job]
+            try:
+                job.result()
+            except DOWNLOAD_ERRORS as error:
+                print(f"{name}: {error}", flush=True)
+                failed = True
+            else:
+                if report_success:
+                    print(f"{name}: ready", flush=True)
+    return failed
+
+
+def verify(root, programs=PROGRAMS):
+    coverage = [entry for entry in guide.Library(root, defer_exercises=True).offline_coverage()
+                if entry["key"] in programs]
     for program in coverage:
         state = "ready" if program["ready"] else "partial"
         print(f"{program['key']:4} {state:7} {program['videos']}/{program['videoTarget']} offline lectures, "
@@ -267,6 +519,9 @@ def course_parser(description=__doc__, *, install_launcher=False):
     parser.add_argument("--archive", action="append", default=[], metavar="KEY=FILE_OR_HTTPS")
     parser.add_argument("--sha256", action="append", default=[], metavar="KEY=SHA256")
     parser.add_argument("--skip-public", action="store_true", help="Only import the supplied archives")
+    parser.add_argument("--skip-videos", action="store_true", help="Download exercises, datasets, and slides only")
+    parser.add_argument("--only", nargs="+", choices=PROGRAMS, metavar="PROGRAM",
+                        help="Select ml, dl, mit, or fast (default: all four)")
     parser.add_argument("--verify", action="store_true", help="Report local coverage without downloading")
     parser.add_argument("--archives-dir", type=Path, help="Import archives named ml, dl, mit, or fast from this folder")
     if install_launcher:
@@ -288,8 +543,9 @@ def download(args, parser):
     if hashes.keys() - sources.keys() or any(not re.fullmatch("[a-fA-F0-9]{64}", value) for value in hashes.values()):
         parser.error("Each SHA-256 must contain 64 hexadecimal digits and match an archive key.")
     root = args.root.expanduser().resolve()
+    programs = args.only or PROGRAMS
     if args.verify:
-        return 0 if verify(root) else 2
+        return 0 if verify(root, programs) else 2
     cache = root / ".course-downloads"
     cache.mkdir(parents=True, exist_ok=True)
     failed = False
@@ -306,21 +562,31 @@ def download(args, parser):
                 print(f"{key}: {error}", flush=True)
                 failed = True
         if not args.skip_public:
-            with ThreadPoolExecutor(max_workers=5) as pool:
-                jobs = [(pkg, pool.submit(install_public, pkg, cache)) for pkg in public_packages(root)]
-                for pkg, job in jobs:
-                    try:
-                        job.result()
-                        print(f"{pkg.name}: ready", flush=True)
-                    except (OSError, ValueError, zipfile.BadZipFile, tarfile.TarError) as error:
-                        print(f"{pkg.name}: {error}", flush=True)
-                        failed = True
-    verify(root)
+            manifest = source_manifest()
+            selected = [root / PROGRAMS[key] for key in programs]
+            failed |= run_downloads((pkg.name, install_public, (pkg, cache))
+                                    for pkg in public_packages(root)
+                                    if any(pkg.destination.is_relative_to(path) for path in selected))
+            extras = []
+            if "ml" in programs:
+                extras.append(("Machine Learning optional labs and slides", install_ml_supplemental, (root, cache, manifest)))
+            if "dl" in programs:
+                extras.extend([("Deep Learning lab data", install_dl_data, (root, cache, manifest)),
+                               ("Deep Learning slides", copy_dl_slides, (root,))])
+            if not args.skip_videos:
+                if "dl" in programs:
+                    extras.append(("Deep Learning lectures", install_dl_lectures, (root, cache, manifest)))
+                extras.extend((path.name, install_video, (path, urls, root, cache))
+                              for path, urls in video_jobs(root, manifest, programs))
+            failed |= run_downloads(extras)
+    ready = verify(root, programs)
     if args.install_launcher and not failed:
         subprocess.run([sys.executable, "-B", str(guide.HERE / "ml_learning_path.py"),
                         "--root", str(root), "--install-launcher"], check=True)
         print("Open Machine Learning Study Guide from your app menu.")
-    return int(failed)
+    if failed:
+        return 1
+    return 0 if ready or args.skip_public or args.skip_videos else 2
 
 
 def main():

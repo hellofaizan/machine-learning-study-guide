@@ -381,7 +381,9 @@ class Library:
                 lecture_dir = legacy.indexed_path(root, legacy.COURSE["paths"][week["lecture_dir"]])
                 weeks.append({**unit(f"Week {week['number']} · {week['name']}", items), "links": [
                     link for link in (self.link(root, lecture_dir, "Lecture folder", "open"),
-                                      self.link(root, exercise_dir, "Exercise folder", "browse")) if link]})
+                                      self.link(root, exercise_dir, "Exercise folder", "browse"),
+                                      self.link(root, root / "slides" / f"C{number}_W{week['number']}.pdf",
+                                                "Annotated slides")) if link]})
             links = [self.link(root, root / "exercise", "Exercise library", "browse")]
             if number == 1:
                 links.extend([
