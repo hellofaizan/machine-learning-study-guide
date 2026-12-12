@@ -261,16 +261,23 @@ def archives_in(directory, explicit=()):
     return found
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def course_parser(description=__doc__, *, install_launcher=False):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--root", type=Path, default=guide.DEFAULT_ROOT, help="Course library directory")
     parser.add_argument("--archive", action="append", default=[], metavar="KEY=FILE_OR_HTTPS")
     parser.add_argument("--sha256", action="append", default=[], metavar="KEY=SHA256")
     parser.add_argument("--skip-public", action="store_true", help="Only import the supplied archives")
     parser.add_argument("--verify", action="store_true", help="Report local coverage without downloading")
     parser.add_argument("--archives-dir", type=Path, help="Import archives named ml, dl, mit, or fast from this folder")
-    parser.add_argument("--install-launcher", action="store_true", help="Add the downloaded library to the Linux app menu")
-    args = parser.parse_args()
+    if install_launcher:
+        parser.set_defaults(install_launcher=True)
+    else:
+        parser.add_argument("--install-launcher", action="store_true",
+                            help="Add the downloaded library to the Linux app menu")
+    return parser
+
+
+def download(args, parser):
     sources = assignments(args.archive, parser)
     if args.archives_dir:
         try:
@@ -314,6 +321,11 @@ def main():
                         "--root", str(root), "--install-launcher"], check=True)
         print("Open Machine Learning Study Guide from your app menu.")
     return int(failed)
+
+
+def main():
+    parser = course_parser()
+    return download(parser.parse_args(), parser)
 
 
 if __name__ == "__main__":

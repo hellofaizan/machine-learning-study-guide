@@ -12,26 +12,36 @@ Screenshots use demo progress.
 
 ## Quick start
 
-Download this repository from **Code → Download ZIP**, or clone it with Git. Open a terminal in the project folder. On Linux, this downloads the publicly available MIT and fast.ai materials and adds the guide to your app menu:
+Download this repository from **Code → Download ZIP**, or clone it with Git. From the project folder on Linux, run:
 
 ```sh
-python3 -B download_courses.py --install-launcher
+python3 -B setup_study_guide.py
 ```
 
-Open **Machine Learning Study Guide** from the app menu. Coursera materials need a separate archive import. See [Download and restore materials](#download-and-restore-materials).
+Setup creates an isolated Python 3.12 environment in `.venv`, installs Jupyter Notebook and common course packages, downloads MIT and fast.ai materials, and adds **Machine Learning Study Guide** to your app menu. It can install Python 3.12 automatically. Rerunning setup keeps existing course files and refreshes the launcher.
 
-The guide uses Python 3.11 or newer and your browser. Downloads use curl. VLC and Obsidian are optional desktop integrations.
+Open **Machine Learning Study Guide** from your app menu. **Open in Jupyter** opens the selected notebook in a browser tab with its course files available. The guide starts a local Notebook server on the first click and stops it along with the guide. Save any open notebooks before selecting **Stop server**.
 
-Already have the course folders next to the script? Run it directly:
+Setup needs Python 3.11 or newer with `venv` and `ensurepip`, curl, and several GB of free space for the packages. It installs CPU builds for the shared environment. Some labs also use their own datasets, cloud credentials, GPU runtimes, or older package versions. Follow the instructions in those notebooks. VLC and Obsidian are optional desktop integrations.
+
+Coursera materials can be imported in the same setup run using `--archives-dir` or `--archive`. See [Download and restore materials](#download-and-restore-materials).
+
+Already have the course folders? Set up Jupyter and the launcher while skipping public downloads:
+
+```sh
+python3 -B setup_study_guide.py --skip-public
+```
+
+To open an existing library from a terminal:
 
 ```sh
 python3 -B ml_learning_path.py
 ```
 
-To use a separate library or add the app to the Linux menu:
+Use `--root` to install and launch a library stored elsewhere:
 
 ```sh
-python3 -B ml_learning_path.py --root "$HOME/Learn/Plan" --install-launcher
+python3 -B setup_study_guide.py --root "$HOME/Learn/Plan"
 ```
 
 Open **Data & server** to view storage locations or stop the server. From a terminal, run `python3 -B ml_learning_path.py --root "$HOME/Learn/Plan" --stop`.
@@ -58,7 +68,7 @@ For a fully offline library, bring course folders from your existing library or 
 Name the archives by their keys, such as `ml.zip` and `dl.tar.gz`, and put them in one folder:
 
 ```sh
-python3 -B download_courses.py --archives-dir "$HOME/Downloads/course-archives" --install-launcher
+python3 -B setup_study_guide.py --archives-dir "$HOME/Downloads/course-archives"
 ```
 
 Preserve original filenames and include the data and helper files used by each notebook. Use two-digit lecture prefixes for MIT and fast.ai, such as `01 - Lecture title.mp4`. For the Machine Learning Specialization, the guide uses the exact relative names in [the local catalog](catalog/ml-specialization.json). Deep Learning Specialization week folders use the original `01_`, `02_`, and subsequent prefixes inside each course’s `lectures` folder.
@@ -89,7 +99,7 @@ In a video, press **←** or **→** to seek 10 seconds and **Shift+,** or **Shi
 
 Markdown opens in the guide from lessons, exercise folders, and search results. Previews support images relative to the file, linked notes, tables, checklists, footnotes, and math. Select **Open with** from a file’s **⋯** menu to edit it in another app.
 
-The header shows your streak and completed item count. A day counts toward the streak when you complete an activity. **Progress** shows completions over the last 7 or 30 days, all-time completions by month, and how many activities you’ve completed in each course.
+The header shows your streak and completed item count. A day counts toward the streak when you complete an activity. **Progress** shows the overall percentage and completed count across all trackable items, plus a breakdown by course. The completion chart shows how many items you completed each day over the last 7 or 30 days. Choose **All time by month** to see the longer trend. Older checkmarks saved before dates were recorded still count toward overall progress.
 
 **Data & server** shows each program’s offline lecture and notebook coverage using the same check as `download_courses.py --verify`.
 

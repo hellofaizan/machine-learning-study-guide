@@ -7,12 +7,14 @@
 | `ml_learning_path.py` | Course catalog, registered file index, loopback HTTP routes, desktop entry, and server lifecycle |
 | `guide_support.py` | Original course identifiers, shared database schema, and Linux desktop dispatch |
 | `guide_progress.py` | Dated completion history and the current streak |
+| `guide_notebooks.py` | Loopback Jupyter Notebook startup, file URLs, and shutdown |
 | `catalog/ml-specialization.json` | Local path and lesson index for the original ML specialization |
 | `ml_learning_path.html` | Page shell, accessible controls, and icon symbols |
 | `assets/guide.js` | Navigation, filters, progress view, player, and study position |
 | `assets/completion-chart.js` | Date ranges, monthly aggregation, and the completion chart |
 | `assets/guide.css` | Layout, typography, course meters, and responsive styles |
 | `download_courses.py` | Pinned public downloads, resumable cache, validated archive import, and offline coverage |
+| `setup_study_guide.py` | Isolated notebook environment, course setup, and launcher installation |
 
 Plyr and the Adwaita Sans variable font are bundled with their licenses under `assets/plyr` and `assets/fonts`. The Markdown viewer uses the packages in `assets/markdown/package-lock.json`. From its folder, run `npm ci` and `npm run build` to regenerate the checked-in renderer. Browser dependencies are local.
 
@@ -28,12 +30,15 @@ The browser gets the catalog and stored flags from `GET library`. On launch, an 
 
 `GET activity` returns dated completion counts and a streak derived from those dates. `POST theme/<mode>` stores the theme in the guide’s SQLite database. Save and open actions require the server’s local origin and startup token.
 
+`POST open/<id>` routes registered notebooks to the guide's Jupyter Notebook process. The process starts on the first open, reuses its token-protected loopback address, and exits with the guide. The setup command installs the environment alongside the checkout.
+
 ## Verification
 
 - Run the Python suite and `node --check` on changed browser scripts.
 - Test with an isolated `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` so test checkmarks and activity cannot affect your own data.
 - From a browser, check filtering across more than one course and subsection. Open a lesson, seek, close it, stop the server, and confirm that playback, visited color, and the lesson scroll position survive the restart.
-- Mark an item complete with **Hide completed** enabled and confirm the next unfinished item remains reachable. Verify the item appears in the completion chart and course total, then undo it.
+- Mark an item complete with **Hide completed** enabled and confirm the next unfinished item remains reachable. Verify the item appears in the overall total, completion chart, and course total, then undo it.
+- Open a notebook from a lesson and another from the exercise library. Confirm both tabs use the same Jupyter server and that the Python kernel can import the course packages.
 - Open and close **Data & server** from a lesson and confirm the dialog leaves the current route and scroll position in place.
 - Check the sidebar at narrow and wide widths, including the collapsed program state and visible course progress. Use reduced-motion mode to check the static player fallback.
 - After changing download sources, use a fresh destination for a real download and run it twice. Check that the second run preserves existing files and that a wrong checksum or malformed archive fails before publishing files.

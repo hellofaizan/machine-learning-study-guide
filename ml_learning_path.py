@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Open the local Machine Learning Study Guide."""
 import argparse
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 import fcntl
 import hashlib
 from http.client import HTTPConnection, HTTPException
@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import urlopen
 import webbrowser
 
+from guide_notebooks import NotebookServer, is_notebook
 from guide_progress import completion_history
 import guide_support as legacy
 
@@ -192,6 +193,8 @@ class Library:
                             entry["visitKey"] = link["visitKey"]
                             if link.get("markdown"):
                                 entry["markdown"] = True
+                            if link.get("notebook"):
+                                entry["notebook"] = True
                 crumbs = [{"name": name, "file": base_id}]
                 for parent in reversed(folder.relative_to(base).parents):
                     if not parent.parts:
@@ -228,6 +231,8 @@ class Library:
                 link["markdown"] = True
                 if action == "view":
                     link["action"] = "open"
+            if location.suffix.lower() == ".ipynb" and action in {"view", "open"}:
+                link.update(label="Open in Jupyter", action="open", notebook=True)
             file_key = hashlib.sha256(f"{root.name}/{relative}".encode()).hexdigest()[:24]
             self.visit_keys.add(file_key)
             link["visitKey"] = file_key
@@ -669,8 +674,9 @@ def storage_locations(root):
     }
 
 
-def handler_for(library, page, token, host):
+def handler_for(library, page, token, host, notebooks=None):
     base = f"/{token}/"
+    notebooks = notebooks if notebooks is not None else NotebookServer(library.root)
 
     class Handler(BaseHTTPRequestHandler):
         def route(self):
@@ -790,6 +796,8 @@ def handler_for(library, page, token, host):
                         return self.send_json(200, {"path": str(path), "shell": shlex.quote(str(path))})
                     apps = [{"key": key, "name": name, "detail": detail}
                             for key, name, _, detail in legacy.app_choices(path)]
+                    if is_notebook(path):
+                        apps.insert(0, {"key": "jupyter", "name": "Jupyter Notebook", "detail": "Open in your browser"})
                     return self.send_json(200, {"name": path.name, "apps": apps})
                 except (OSError, ValueError):
                     return self.send_error(404)
@@ -893,6 +901,14 @@ def handler_for(library, page, token, host):
                     return self.send_json(200, {"message": launch_vlc(path)})
                 if match[2] == "folder" and not path.is_dir():
                     path = path.parent
+                if is_notebook(path) and match[3] in {None, "jupyter"}:
+                    try:
+                        url = notebooks.url_for(path)
+                        if not webbrowser.open(url, new=2, autoraise=True):
+                            raise OSError("Could not open your browser for Jupyter Notebook.")
+                    except (OSError, ValueError) as error:
+                        return self.send_json(422, {"message": str(error)})
+                    return self.send_json(200, {"message": "Opened in Jupyter Notebook."})
                 if match[3]:
                     for key, name, command, _ in legacy.app_choices(path):
                         if key == match[3]:
@@ -920,7 +936,7 @@ def desktop_entry(root=DEFAULT_ROOT):
     if root != DEFAULT_ROOT:
         command += f" --root {desktop_quote(root)}"
     return ("[Desktop Entry]\nType=Application\nName=Machine Learning Study Guide\n"
-            "Comment=Open your ML and deep learning courses and exercises\n"
+            "Comment=Open your ML courses and Jupyter notebooks in the browser\n"
             f"Exec={command}\n"
             f"Icon={HERE / 'assets/guide-icon.svg'}\nTerminal=false\nCategories=Education;\n"
             "Keywords=Python;Coursera;Deep Learning;fast.ai;Study;\n"
@@ -930,10 +946,12 @@ def desktop_entry(root=DEFAULT_ROOT):
 
 def serve(library, page, no_browser, state_file):
     token = secrets.token_urlsafe(24)
-    with ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as server:
+    helpers = library.root / FAST_DIR / "exercise" / "Part 2"
+    with closing(NotebookServer(library.root, helpers=helpers)) as notebooks, \
+            ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as server:
         host = f"127.0.0.1:{server.server_port}"
         url = f"http://{host}/{token}/"
-        server.RequestHandlerClass = handler_for(library, page, token, host)
+        server.RequestHandlerClass = handler_for(library, page, token, host, notebooks)
         print(url, flush=True)
         state_file.write_text(url, encoding="utf-8")
         if not no_browser:
@@ -1002,7 +1020,7 @@ def stop(root):
                     connection.close()
             except (OSError, HTTPException, ValueError) as error:
                 raise OSError(f"Could not stop the guide server. {error}") from error
-            for _ in range(20):
+            for _ in range(80):
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break

@@ -4,6 +4,7 @@
 /MIT 6.S191 - Introduction to Deep Learning/
 /fast.ai - Practical Deep Learning for Coders/
 /.course-downloads/
+/.venv/
 *.sqlite3*
 __pycache__/
 .pytest_cache/

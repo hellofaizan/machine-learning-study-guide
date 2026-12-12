@@ -295,6 +295,34 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(json.loads(body)["message"], "VLC requested")
             vlc.assert_called_once_with(self.root / "video with spaces.mp4")
 
+    def test_notebook_opens_in_jupyter_from_default_and_app_chooser(self):
+        path = self.root / "lab #1.ipynb"
+        path.write_text("{}")
+        link = self.library.link(self.root, path, "Open notebook")
+        self.assertEqual((link["label"], link["action"]), ("Open in Jupyter", "open"))
+        file = link["file"]
+        origin = {"Origin": self.origin}
+        url = "http://127.0.0.1:8888/notebooks/lab%20%231.ipynb?token=test"
+        with patch.object(guide.legacy, "app_choices", return_value=[]):
+            choices = json.loads(self.request(f"apps/{file}")[2])["apps"]
+        self.assertEqual(choices[0]["key"], "jupyter")
+        with patch.object(guide.NotebookServer, "url_for", return_value=url) as notebook, \
+                patch.object(guide.webbrowser, "open", return_value=True) as browser, \
+                patch.object(guide, "launch_file") as desktop:
+            self.assertEqual(self.request(f"open/{file}", "POST")[0], 403)
+            notebook.assert_not_called()
+            for endpoint in (f"open/{file}", f"open/{file}/with/jupyter"):
+                status, _, body = self.request(endpoint, "POST", origin)
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["message"], "Opened in Jupyter Notebook.")
+                notebook.assert_called_with(path)
+                browser.assert_called_with(url, new=2, autoraise=True)
+            notebook.side_effect = OSError("Jupyter Notebook is unavailable.")
+            status, _, body = self.request(f"open/{file}", "POST", origin)
+            self.assertEqual(status, 422)
+            self.assertEqual(json.loads(body)["message"], "Jupyter Notebook is unavailable.")
+            desktop.assert_not_called()
+
     def test_invalid_hosts_routes_and_file_indexes(self):
         self.assertEqual(self.request(headers={"Host": "unrelated.example"})[0], 404)
         self.assertEqual(self.request("file/999")[0], 404)

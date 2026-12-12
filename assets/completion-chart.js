@@ -3,7 +3,7 @@
 function completionChart(days, monthly) {
   const chart = el('ol', undefined, 'completion-chart');
   chart.setAttribute('aria-label', monthly ? 'Completions by month' : 'Completions by day');
-  const highest = Math.max(...days.map(day => day.completed));
+  const highest = Math.max(1, ...days.map(day => day.completed));
   const dateFormat = new Intl.DateTimeFormat(undefined, monthly ?
     {month:'short', year:'2-digit'} : {month:'short', day:'numeric'});
   const labelInterval = Math.ceil(days.length / 7);
@@ -36,7 +36,7 @@ function monthlyCompletions(days) {
 }
 
 function createCompletionHistory(stats, totalItems) {
-  const timeline = topic('Activities completed');
+  const timeline = topic('Completion history');
   const chartBody = el('div', undefined, 'chart-body');
   const controls = el('div', undefined, 'chart-controls');
   const total = el('p', undefined, 'completion-total');
@@ -45,7 +45,7 @@ function createCompletionHistory(stats, totalItems) {
   total.append(value, ' completed');
   const range = el('select');
   range.setAttribute('aria-label', 'Completion history date range');
-  range.append(new Option('Last 7 days', '7'), new Option('Last 30 days', '30'), new Option('All time', 'all'));
+  range.append(new Option('Last 7 days', '7'), new Option('Last 30 days', '30'), new Option('All time by month', 'all'));
   const plot = el('div');
   const undated = el('p', undefined, 'file-source');
   const months = monthlyCompletions([...stats.history, ...stats.days]);
@@ -54,7 +54,7 @@ function createCompletionHistory(stats, totalItems) {
     const days = all ? months : stats.days.slice(-Number(range.value));
     const dated = days.reduce((sum, day) => sum + day.completed, 0);
     value.textContent = (all ? totalItems : dated).toLocaleString();
-    plot.replaceChildren(dated ? completionChart(days, all) :
+    plot.replaceChildren(days.length ? completionChart(days, all) :
       el('p', 'No dated completions in this period.', 'chart-empty'));
     const older = totalItems - dated;
     undated.hidden = !all || older <= 0;

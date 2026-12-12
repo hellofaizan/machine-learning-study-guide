@@ -509,7 +509,8 @@ function actions(links, title, compact = false, step) {
     return wrapper;
   }
   const [first, ...remaining] = links;
-  const main = action(first.file !== undefined && first.action !== 'browse' ? {...first, label:'Open'} : first,
+  const main = action(first.file !== undefined && first.action !== 'browse' && !first.notebook ?
+    {...first, label:'Open'} : first,
                       title, true, step);
   main.title = first.action === 'play' ? 'Play in the guide' : first.label;
   wrapper.append(main);
@@ -920,7 +921,8 @@ function fileRow(entry, showPath = false) {
   if (showPath) name.append(el('span', entry.program + ' / ' + entry.relative, 'asset-path'));
   const links = entry.folder ? [{label:'Browse folder', action:'browse', file:entry.file},
                                 {label:'File manager', action:'open', file:entry.file}] :
-    [{label:'Open', action:'open', file:entry.file, visitKey:entry.visitKey, markdown:entry.markdown},
+    [{label:entry.notebook ? 'Open in Jupyter' : 'Open', action:'open', file:entry.file,
+      visitKey:entry.visitKey, markdown:entry.markdown, notebook:entry.notebook},
      {label:'View or download', action:'view', file:entry.file, visitKey:entry.visitKey}];
   applyVisited(row, entry.visitKey);
   row.append(name, actions(links, entry.name, !entry.folder));
@@ -977,10 +979,27 @@ async function renderExercises(id, generation) {
 
 async function renderProgress(generation) {
   content.append(heading('', 'Progress'));
-  const stats = await request('activity');
-  if (generation !== viewGeneration) return;
 
-  content.append(createCompletionHistory(stats, completed.size));
+  const overview = topic('Overall progress');
+  const summary = el('div', undefined, 'progress-summary');
+  const total = studySteps.size;
+  if (canSave && total) {
+    const done = completed.size;
+    const percent = done === total ? 100 : Math.floor(100 * done / total);
+    const label = el('div', undefined, 'progress-summary-label');
+    label.append(el('strong', percent.toLocaleString() + '%'),
+      el('span', done.toLocaleString() + ' of ' + total.toLocaleString() + ' items complete'));
+    const meter = el('progress', undefined, 'course-completion');
+    meter.max = total;
+    meter.value = done;
+    meter.setAttribute('aria-label', 'Overall progress');
+    summary.append(label, meter);
+  } else {
+    summary.textContent = canSave ? 'There are no trackable items in this library.' : 'Saved progress is unavailable.';
+  }
+  overview.append(summary);
+  const timeline = el('div');
+  content.append(overview, timeline);
 
   const group = topic('By course');
   for (const section of sections.values()) {
@@ -996,6 +1015,17 @@ async function renderProgress(generation) {
     group.append(row);
   }
   content.append(group);
+
+  try {
+    const stats = await request('activity');
+    if (generation === viewGeneration) timeline.replaceWith(createCompletionHistory(stats, completed.size));
+  } catch (error) {
+    if (generation === viewGeneration) {
+      const unavailable = topic('Completion history');
+      unavailable.append(el('p', error.message, 'progress-summary'));
+      timeline.replaceWith(unavailable);
+    }
+  }
 }
 
 function renderStorageLocations(storage) {
