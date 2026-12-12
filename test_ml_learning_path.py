@@ -80,7 +80,7 @@ class CatalogTests(unittest.TestCase):
         video_key = next(link["resumeKey"] for link in item["links"] if link["action"] == "play")
         with TemporaryDirectory() as state, patch.dict(os.environ, XDG_STATE_HOME=state):
             self.assertEqual(self.library.resume_state(),
-                             {"week": None, "item": None, "scroll": None, "theme": "system", "videos": {},
+                             {"week": None, "item": None, "scroll": None, "theme": "system", "sidebarWidth": None, "videos": {},
                               "visited": []})
             previous_id = next(iter(self.library.legacy_visit_keys))
             with guide.legacy.progress_store() as db:
@@ -98,7 +98,7 @@ class CatalogTests(unittest.TestCase):
             self.library.remember("visited/" + video_key, "1")
             restarted = guide.Library(CATALOG_ROOT)
             self.assertEqual(restarted.resume_state(),
-                             {"week": week, "item": step, "scroll": 419, "theme": "system", "videos": {video_key: 37},
+                             {"week": week, "item": step, "scroll": 419, "theme": "system", "sidebarWidth": None, "videos": {video_key: 37},
                               "visited": [video_key]})
             restarted.remember(video_key, "0")
             self.assertEqual(restarted.resume_state()["videos"][video_key], 0)
@@ -276,7 +276,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request("position/dl-1/w2/other/412", "POST", root)[0], 404)
         self.assertEqual(self.request("position/dl-1/w2/known/412", "POST", root)[0], 200)
         self.assertEqual(json.loads(self.request("library")[2])["resume"],
-                         {"week": "dl-1/w2", "item": "known", "scroll": 412, "theme": "system", "videos": {key: 32},
+                         {"week": "dl-1/w2", "item": "known", "scroll": 412, "theme": "system", "sidebarWidth": None, "videos": {key: 32},
                           "visited": [key]})
 
     def test_offline_coverage_reports_missing_materials(self):
@@ -386,7 +386,7 @@ class HTTPTests(unittest.TestCase):
             db.executemany("UPDATE completion_days SET study_day = ? WHERE course_root = ? AND item_id = ?",
                            [(yesterday, course, "yesterday"), (older, course, "older")])
         stats = json.loads(self.request("activity")[2])
-        self.assertEqual(set(stats), {"days", "history", "currentStreak"})
+        self.assertEqual(set(stats), {"days", "history", "currentStreak", "completedToday"})
         self.assertEqual(stats["history"], [{"day": older, "completed": 1}])
         self.assertEqual(len(stats["days"]), 30)
         self.assertEqual([entry["completed"] for entry in stats["days"][-2:]], [1, 1])
@@ -470,6 +470,33 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(self.request(f"open/{self.video}/with/editor", "POST", {"Origin": self.origin})[0], 200)
             self.assertEqual(self.request(f"open/{self.video}/with/other", "POST", {"Origin": self.origin})[0], 422)
             launch.assert_called_once()
+
+    def test_quick_recheck_keeps_the_original_completion_day(self):
+        root, item = self.library.keys["known"]
+        older_day = (date.today() - timedelta(days=3)).isoformat()
+        self.library.set_completed("known", True)
+        with guide.legacy.progress_store() as db:
+            db.execute("UPDATE completion_days SET study_day = ? WHERE course_root = ? AND item_id = ?",
+                       (older_day, root, item))
+        self.library.set_completed("known", False)
+        self.assertEqual(json.loads(self.request("activity")[2])["completedToday"], 0)
+        self.library.set_completed("known", True)
+        self.assertEqual(json.loads(self.request("activity")[2])["completedToday"], 0)
+        with guide.legacy.progress_store() as db:
+            self.assertEqual(db.execute("SELECT study_day FROM completion_days").fetchone(), (older_day,))
+
+        self.library.set_completed("known", False)
+        with guide.legacy.progress_store() as db:
+            db.execute("UPDATE completion_undos SET undone_at = undone_at - 601")
+        self.library.set_completed("known", True)
+        self.assertEqual(json.loads(self.request("activity")[2])["completedToday"], 1)
+
+    def test_sidebar_width_can_be_saved_within_limits(self):
+        headers = {"Origin": self.origin}
+        self.assertEqual(self.request("sidebar/352", "POST")[0], 403)
+        self.assertEqual(self.request("sidebar/900", "POST", headers)[0], 404)
+        self.assertEqual(self.request("sidebar/352", "POST", headers)[0], 200)
+        self.assertEqual(json.loads(self.request("library")[2])["resume"]["sidebarWidth"], 352)
 
     def test_theme_saves_and_is_visible_on_later_requests(self):
         self.assertEqual(self.request("theme/dark", "POST")[0], 403)

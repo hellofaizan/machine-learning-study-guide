@@ -71,6 +71,13 @@ def progress_store():
             study_day TEXT NOT NULL,
             PRIMARY KEY (course_root, item_id)
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS completion_undos (
+            course_root TEXT NOT NULL,
+            item_id TEXT NOT NULL,
+            study_day TEXT NOT NULL,
+            undone_at INTEGER NOT NULL,
+            PRIMARY KEY (course_root, item_id)
+        )""")
         db.execute("""CREATE TABLE IF NOT EXISTS study_checkins (
             course_root TEXT NOT NULL,
             study_day TEXT NOT NULL,
@@ -87,6 +94,21 @@ def progress_store():
         END""")
         db.execute("""CREATE TRIGGER IF NOT EXISTS clear_completion_day AFTER DELETE ON completed BEGIN
             DELETE FROM completion_days WHERE course_root = OLD.course_root AND item_id = OLD.item_id;
+        END""")
+        # Observe the dates table so old and new versions can share progress safely.
+        db.execute("""CREATE TRIGGER IF NOT EXISTS remember_completion_day
+            AFTER DELETE ON completion_days BEGIN
+            INSERT OR REPLACE INTO completion_undos
+                VALUES (OLD.course_root, OLD.item_id, OLD.study_day, CAST(strftime('%s', 'now') AS INTEGER));
+        END""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS restore_completion_day
+            AFTER INSERT ON completion_days BEGIN
+            UPDATE completion_days SET study_day = COALESCE((
+                SELECT study_day FROM completion_undos
+                WHERE course_root = NEW.course_root AND item_id = NEW.item_id
+                  AND undone_at >= CAST(strftime('%s', 'now') AS INTEGER) - 600
+            ), NEW.study_day) WHERE course_root = NEW.course_root AND item_id = NEW.item_id;
+            DELETE FROM completion_undos WHERE course_root = NEW.course_root AND item_id = NEW.item_id;
         END""")
         yield db
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open the local Machine Learning Study Guide."""
+"""Open the local Gradient Desk study guide."""
 import argparse
 from contextlib import closing, contextmanager, suppress
 import fcntl
@@ -575,6 +575,7 @@ class Library:
             "item": item,
             "scroll": scroll,
             "theme": entries.get("theme", "system"),
+            "sidebarWidth": int(entries["sidebar"]) if "sidebar" in entries else None,
             "videos": {key: int(value) for key, value in entries.items()
                        if key in self.video_keys and value.isdecimal()},
             "visited": sorted(visited & self.visit_keys),
@@ -595,6 +596,9 @@ class Library:
                 raise KeyError(value)
         elif key == "theme":
             if value not in THEMES:
+                raise KeyError(value)
+        elif key == "sidebar":
+            if not value.isdecimal() or not 220 <= int(value) <= 528:
                 raise KeyError(value)
         elif key.startswith("visited/"):
             if key.removeprefix("visited/") not in self.visit_keys:
@@ -760,7 +764,7 @@ def handler_for(library, page, token, host, notebooks=None):
                     resume = library.resume_state()
                 except (OSError, sqlite3.Error):
                     completed, resume = None, {"week": None, "item": None, "scroll": None, "theme": "system",
-                                               "videos": {}, "visited": []}
+                                               "sidebarWidth": None, "videos": {}, "visited": []}
                 return self.send_json(200, {"sections": library.sections, "completed": completed,
                                             "exercises": library.exercise_roots, "resume": resume,
                                             "storage": storage_locations(library.root)})
@@ -853,13 +857,16 @@ def handler_for(library, page, token, host, notebooks=None):
                 return
             week = re.fullmatch(r"position/([a-z0-9-]+/w\d{1,3}(?:/[a-z0-9-]{1,100}/(?:\d{1,6}|-))?)", route)
             theme = re.fullmatch(r"theme/([a-z-]{1,20})", route)
+            sidebar = re.fullmatch(r"sidebar/(\d{3})", route)
             playback = re.fullmatch(r"playback/([a-f0-9]{24})/(\d{1,5})", route)
             visited = re.fullmatch(r"(visited/[a-f0-9]{24})", route)
-            if week or theme or playback or visited:
+            if week or theme or sidebar or playback or visited:
                 if week:
                     key, value = "week", week[1]
                 elif theme:
                     key, value = "theme", theme[1]
+                elif sidebar:
+                    key, value = "sidebar", sidebar[1]
                 elif playback:
                     key, value = playback[1], playback[2]
                 else:

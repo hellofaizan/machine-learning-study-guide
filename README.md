@@ -1,6 +1,14 @@
-# Machine Learning Study Guide
+# Gradient Desk
 
 Follow a structured learning path, keep your place in lectures, and track what you’ve finished. **You can start without course files or a Coursera account.**
+
+| Lessons | Video player |
+| --- | --- |
+| ![Course sidebar and weekly lesson plan](docs/screenshots/course-map.png) | ![An MIT lecture in the built-in video player](docs/screenshots/video-player.png) |
+| **Progress dashboard** | **Jupyter Notebook** |
+| ![Today and total activity with a daily completion chart](docs/screenshots/progress-dark.png) | ![A course lab opened in Jupyter Notebook](docs/screenshots/jupyter-notebook.png) |
+
+Screenshots use sample progress.
 
 ## Start in your terminal
 
@@ -26,10 +34,8 @@ Setup downloads the Machine Learning and Deep Learning specializations, MIT 6.S1
 
 Run setup again to resume an interrupted download. See [download options](docs/downloads.md) to pick courses, skip videos, check coverage, or import files you already have.
 
-## Screenshots
+## Study tools
 
-| Course map | Video player |
-| --- | --- |
-| ![Weekly lessons and course progress](docs/screenshots/course-map.png) | ![A lecture in the built-in player with playback speed and seek controls](docs/screenshots/video-player.png) |
+Drag the divider to resize the course sidebar. With the divider focused, use the left and right arrow keys. The toolbar shows completions for today and across all days. If you accidentally uncheck a completed item, check it again within 10 minutes to keep its original completion date.
 
-[Progress dashboard](docs/screenshots/progress-dark.png) · [Search and filters](docs/screenshots/search.png) · [Developer notes](docs/maintenance.md)
+[Theme chooser](docs/screenshots/appearance.png) · [Developer notes](docs/maintenance.md)

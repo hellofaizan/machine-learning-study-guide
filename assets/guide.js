@@ -8,8 +8,11 @@ const mobileView = matchMedia('(max-width: 650px)');
 const search = byId('search');
 const searchForm = byId('global-search');
 const searchToggle = byId('search-toggle');
-const themePicker = byId('theme-picker');
-const themeToggle = byId('theme-toggle');
+const themeControl = byId('theme-control');
+const themeChoices = [...(themeControl?.querySelectorAll('[data-theme-choice]') || [])];
+const oldThemePicker = byId('theme-picker');
+const sidebarResize = byId('sidebar-resize');
+const layout = document.querySelector('.layout');
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 const searchCourse = byId('search-course');
 const searchUnit = byId('search-unit');
@@ -60,7 +63,9 @@ let coverageRequest;
 let searchTimer;
 let celebrationTimer;
 let audio;
-let streakRequest = 0;
+let activityRequest = 0;
+let sidebarSave = Promise.resolve();
+let sidebarDrag;
 const savingCompletions = new Set();
 
 function el(tag, text, className) {
@@ -104,6 +109,7 @@ function button(label, action, className) {
 }
 
 function showSearch(open, focus = true) {
+  if (open && themeControl) themeControl.open = false;
   searchForm.hidden = !open;
   searchToggle.setAttribute('aria-expanded', String(open));
   if (!open) byId('search-filters').open = false;
@@ -111,21 +117,77 @@ function showSearch(open, focus = true) {
 }
 
 function applyTheme(preference = theme) {
-  theme = preference;
-  if (themePicker) {
-    themePicker.value = preference;
-    theme = themePicker.value || 'system';
-    themePicker.value = theme;
-  }
-  const appearance = theme === 'system' ? (systemDark.matches ? 'dark' : 'light') : theme;
-  document.documentElement.dataset.theme = appearance;
-  // A guide instance started before the update may still serve the theme toggle.
-  if (themeToggle) {
-    const isDark = ['dark', 'midnight', 'aubergine'].includes(appearance);
-    themeToggle.setAttribute('aria-pressed', String(isDark));
-    themeToggle.querySelector('use').setAttribute('href', isDark ? '#icon-sun' : '#icon-moon');
-  }
+  const choice = themeChoices.find(button => button.dataset.themeChoice === preference) || themeChoices[0];
+  theme = choice?.dataset.themeChoice || preference || 'system';
+  if (choice) byId('theme-label').textContent = choice.textContent;
+  if (oldThemePicker) oldThemePicker.value = theme;
+  for (const button of themeChoices) button.setAttribute('aria-pressed', String(button === choice));
+  document.documentElement.dataset.theme = theme === 'system' ? (systemDark.matches ? 'dark' : 'light') : theme;
 }
+
+function sidebarLimit() {
+  return Math.max(220, Math.min(528, layout.clientWidth - 400));
+}
+
+function syncSidebarRange() {
+  if (!sidebarResize || mobileView.matches) return;
+  sidebarResize.setAttribute('aria-valuemax', String(sidebarLimit()));
+  sidebarResize.setAttribute('aria-valuenow', String(Math.round(nav.getBoundingClientRect().width)));
+}
+
+function setSidebarWidth(width) {
+  const value = Math.round(Math.max(220, Math.min(sidebarLimit(), width)));
+  layout.style.setProperty('--sidebar-width', value + 'px');
+  syncSidebarRange();
+  return value;
+}
+
+function saveSidebarWidth() {
+  if (!canSave || serverStopped) return;
+  const width = sidebarResize.getAttribute('aria-valuenow');
+  sidebarSave = sidebarSave.then(() => request('sidebar/' + width, {method:'POST', keepalive:true}))
+    .catch(error => note(error.message, true));
+}
+
+sidebarResize?.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !event.isPrimary) return;
+  event.preventDefault();
+  sidebarDrag = {pointer:event.pointerId, x:event.clientX, width:nav.getBoundingClientRect().width};
+  sidebarResize.focus({preventScroll:true});
+  sidebarResize.setPointerCapture(event.pointerId);
+  layout.classList.add('resizing');
+});
+
+window.addEventListener('pointermove', event => {
+  if (sidebarDrag?.pointer === event.pointerId) setSidebarWidth(sidebarDrag.width + event.clientX - sidebarDrag.x);
+});
+
+function finishSidebarDrag(event) {
+  if (sidebarDrag?.pointer !== event.pointerId) return;
+  if (event.type !== 'pointerup') setSidebarWidth(sidebarDrag.width);
+  else {
+    setSidebarWidth(sidebarDrag.width + event.clientX - sidebarDrag.x);
+    saveSidebarWidth();
+  }
+  sidebarDrag = undefined;
+  layout.classList.remove('resizing');
+}
+
+for (const event of ['pointerup', 'pointercancel']) window.addEventListener(event, finishSidebarDrag);
+window.addEventListener('blur', () => {
+  if (sidebarDrag) finishSidebarDrag({type:'pointercancel', pointerId:sidebarDrag.pointer});
+});
+sidebarResize?.addEventListener('keydown', event => {
+  const width = nav.getBoundingClientRect().width;
+  const step = event.shiftKey ? 48 : 16;
+  const sizes = {ArrowLeft:width - step, ArrowRight:width + step, Home:220, End:sidebarLimit()};
+  if (!Object.hasOwn(sizes, event.key)) return;
+  event.preventDefault();
+  setSidebarWidth(sizes[event.key]);
+  saveSidebarWidth();
+});
+const sidebarObserver = new ResizeObserver(syncSidebarRange);
+sidebarObserver.observe(layout);
 
 function note(message, error = false) {
   clearTimeout(noticeTimer);
@@ -136,7 +198,7 @@ function note(message, error = false) {
 }
 
 async function request(path, options = {}) {
-  if (serverStopped) throw new Error('The guide server is stopped. Open Machine Learning Study Guide from the app menu.');
+  if (serverStopped) throw new Error('Gradient Desk is stopped. Run python3 ml_learning_path.py to reopen it.');
   const response = await fetch(path, options);
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.message || 'The local guide could not complete this request.');
@@ -556,7 +618,7 @@ function trackCount(list) {
 
 function updateProgress() {
   byId('header-progress').hidden = !canSave;
-  byId('header-completed').textContent = completed.size.toLocaleString() + (completed.size === 1 ? ' item completed' : ' items completed');
+  byId('header-completed').textContent = completed.size.toLocaleString() + (byId('header-today') ? '' : ' total');
   for (const [id, block] of courseBlocks) {
     const section = sections.get(id);
     const done = trackCount(section.steps);
@@ -567,13 +629,15 @@ function updateProgress() {
   }
 }
 
-async function refreshHeaderStreak() {
+async function refreshHeaderActivity() {
   if (!canSave || serverStopped) return;
-  const generation = ++streakRequest;
+  const generation = ++activityRequest;
   try {
     const data = await request('activity');
-    if (generation === streakRequest) {
-      byId('header-streak').textContent = '✦ ' + data.currentStreak.toLocaleString() + '-day streak';
+    if (generation === activityRequest) {
+      const today = byId('header-today');
+      if (today) today.textContent = (data.completedToday ?? data.days.at(-1)?.completed ?? 0).toLocaleString();
+      byId('header-streak').textContent = data.currentStreak.toLocaleString() + (today ? 'd' : '-day streak');
     }
   } catch {
     // Progress remains usable when completion history is temporarily unavailable.
@@ -686,7 +750,7 @@ async function setCompletion(id, next) {
     const tools = byId('week-progress');
     if (tools?.dataset.showItem === id) delete tools.dataset.showItem;
     updateWeekProgress();
-    refreshHeaderStreak();
+    refreshHeaderActivity();
     if (next) celebrateCompletion(step, row, soundReady);
     if (searchCompletion.value) render();
   } catch (error) {
@@ -1107,7 +1171,7 @@ byId('stop-server').addEventListener('click', async event => {
     await request('shutdown', {method:'POST'});
     serverStopped = true;
     coverageRequest?.abort();
-    byId('server-state').textContent = 'Server stopped. Reopen the guide from your app menu to start it again.';
+    byId('server-state').textContent = 'Server stopped. Run python3 ml_learning_path.py to reopen Gradient Desk.';
     const loading = byId('course-coverage').querySelector('.coverage-loading');
     if (loading) loading.textContent = 'Start the guide to check course coverage.';
     for (const button of byId('storage-entries').querySelectorAll('button')) button.disabled = true;
@@ -1367,6 +1431,7 @@ function navigate(hash, {preserveMobile = false} = {}) {
 
 document.addEventListener('click', event => {
   if (!searchForm.hidden && !event.target.closest('#global-search, #search-toggle')) showSearch(false, false);
+  if (themeControl?.open && !themeControl.contains(event.target)) themeControl.open = false;
   const link = event.target.closest('a[data-route]');
   if (!link || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
@@ -1383,9 +1448,16 @@ function changeTheme(preference) {
       .catch(error => note(error.message, true));
   }
 }
-themePicker?.addEventListener('change', () => changeTheme(themePicker.value));
-themeToggle?.addEventListener('click', () => {
-  changeTheme(themeToggle.getAttribute('aria-pressed') === 'true' ? 'light' : 'dark');
+for (const choice of themeChoices) {
+  choice.addEventListener('click', () => {
+    changeTheme(choice.dataset.themeChoice);
+    themeControl.open = false;
+    themeControl.querySelector('summary').focus({preventScroll:true});
+  });
+}
+oldThemePicker?.addEventListener('change', () => changeTheme(oldThemePicker.value));
+themeControl?.addEventListener('toggle', () => {
+  if (themeControl.open) showSearch(false, false);
 });
 systemDark.addEventListener('change', () => applyTheme());
 applyTheme();
@@ -1413,6 +1485,10 @@ byId('clear-filters').addEventListener('click', () => {
 });
 document.addEventListener('keydown', event => {
   if (player.open || chooser.open || previewDialog.open || dataDialog.open) return;
+  if (event.key === 'Escape' && themeControl?.open) {
+    themeControl.open = false;
+    themeControl.querySelector('summary').focus({preventScroll:true});
+  }
   if (event.key === 'Escape' && !searchForm.hidden) {
     if (byId('search-filters').open) byId('search-filters').open = false;
     else showSearch(false);
@@ -1436,10 +1512,12 @@ window.addEventListener('hashchange', () => {
 });
 
 if (location.protocol === 'file:') {
-  content.replaceChildren(heading('', 'Open from the app menu',
-    'Launch Machine Learning Study Guide from your app menu to load your courses and saved progress.'));
+  content.replaceChildren(heading('', 'Open from the terminal',
+    'Run python3 ml_learning_path.py to open Gradient Desk.'));
   search.closest('.searchbar').hidden = true;
   document.querySelector('.guide-nav').hidden = true;
+  if (sidebarResize) sidebarResize.hidden = true;
+  if (themeControl) themeControl.closest('.header-tools').hidden = true;
   document.querySelector('.layout').classList.add('static-file');
   byId('toggle').hidden = true;
   nav.hidden = true;
@@ -1448,6 +1526,8 @@ if (location.protocol === 'file:') {
   canSave = Array.isArray(data.completed);
   completed = new Set(data.completed || []);
   applyTheme(data.resume.theme);
+  if (data.resume.sidebarWidth) layout.style.setProperty('--sidebar-width', data.resume.sidebarWidth + 'px');
+  syncSidebarRange();
   buildNav(data);
   for (const section of sections.values()) searchCourse.append(new Option(section.title, section.id));
   for (const [kind, [, label]] of Object.entries(kinds)) searchKind.append(new Option(label, kind));
@@ -1465,10 +1545,10 @@ if (location.protocol === 'file:') {
   await render({resume, move:!resume && Boolean(location.hash)});
   window.focus();
   if (document.activeElement === document.body) content.focus({preventScroll:true});
-  if (canSave) refreshHeaderStreak();
-  window.addEventListener('focus', refreshHeaderStreak);
+  if (canSave) refreshHeaderActivity();
+  window.addEventListener('focus', refreshHeaderActivity);
 }).catch(error => {
   content.textContent = error.message;
 }).finally(() => {
-  if (themePicker) themePicker.disabled = false;
+  if (oldThemePicker) oldThemePicker.disabled = false;
 });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Machine Learning Study Guide</title>
+<title>Gradient Desk</title>
 <link rel="icon" type="image/svg+xml" href="assets/guide-icon.svg">
 <link rel="stylesheet" href="assets/plyr/plyr.css">
 <link rel="stylesheet" href="assets/guide.css">
@@ -20,33 +20,39 @@
 </svg>
 <a href="#content" class="skip">Skip to course content</a>
 <header><div class="header-inner">
-  <div class="brand-title"><img src="assets/guide-icon.svg" alt="" width="48" height="48">
-    <h1>Machine Learning Study Guide</h1>
+  <div class="brand-title"><img src="assets/guide-icon.svg" alt="" width="36" height="36">
+    <h1>Gradient Desk</h1>
   </div>
   <div class="guide-nav" role="navigation" aria-label="Guide pages">
     <a href="#map" data-route><svg class="icon" aria-hidden="true"><use href="#icon-map"/></svg>Lessons</a>
     <a href="#progress" data-route><svg class="icon" aria-hidden="true"><use href="#icon-progress"/></svg>Progress</a>
-    <button type="button" class="nav-action" id="data-toggle" aria-haspopup="dialog" aria-controls="data-dialog">
-      <svg class="icon" aria-hidden="true"><use href="#icon-server"/></svg>Data &amp; server
-    </button>
-    <button class="header-icon" id="search-toggle" type="button" aria-label="Search courses" title="Search courses (/)" aria-controls="global-search" aria-expanded="false">
-      <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
-    </button>
-    <label class="theme-control">
-      <svg class="icon" aria-hidden="true"><use href="#icon-theme"/></svg>
-      <select id="theme-picker" aria-label="Theme" disabled>
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-        <option value="sepia">Sepia</option>
-        <option value="midnight">Midnight</option>
-        <option value="aubergine">Aubergine</option>
-      </select>
-    </label>
   </div>
-  <div class="header-progress" id="header-progress" hidden>
-    <span id="header-streak" title="Consecutive days with at least one completed activity"></span>
-    <span id="header-completed" aria-live="polite"></span>
+  <div class="header-progress" id="header-progress" aria-label="Study progress" hidden>
+    <span title="Activities completed today"><strong id="header-today">–</strong> Today</span>
+    <span title="Total completed activities"><strong id="header-completed">0</strong> Total</span>
+    <span title="Consecutive days with completed activities"><strong id="header-streak">–</strong> Streak</span>
+  </div>
+  <div class="header-tools">
+    <button class="toolbar-button" id="search-toggle" type="button" aria-label="Search courses" title="Search courses (/)" aria-controls="global-search" aria-expanded="false">
+      <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg><span>Search</span><kbd>/</kbd>
+    </button>
+    <details class="theme-control" id="theme-control">
+      <summary class="toolbar-button" aria-label="Change theme" title="Change theme">
+        <svg class="icon" aria-hidden="true"><use href="#icon-theme"/></svg><span id="theme-label">System</span>
+        <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </summary>
+      <div class="theme-panel" role="group" aria-label="Appearance">
+        <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
+        <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-theme-choice="sepia" aria-pressed="false">Sepia</button>
+        <button type="button" data-theme-choice="midnight" aria-pressed="false">Midnight</button>
+        <button type="button" data-theme-choice="aubergine" aria-pressed="false">Aubergine</button>
+      </div>
+    </details>
+    <button type="button" class="toolbar-button" id="data-toggle" aria-label="Data and server" title="Data and server" aria-haspopup="dialog" aria-controls="data-dialog">
+      <svg class="icon" aria-hidden="true"><use href="#icon-server"/></svg>
+    </button>
   </div>
   <form id="global-search" class="searchbar" role="search" aria-label="Search all courses" hidden>
     <label class="search-field">
@@ -72,6 +78,8 @@
   <nav id="weeks" class="course-list" aria-label="Courses and lessons">
     <h2 class="course-list-title">Courses</h2>
   </nav>
+  <div id="sidebar-resize" role="separator" aria-label="Course sidebar width" aria-controls="weeks"
+       aria-orientation="vertical" aria-valuemin="220" aria-valuemax="528" aria-valuenow="308" tabindex="0"></div>
   <main>
     <div id="content" tabindex="-1"><p>Loading courses…</p></div>
   </main>

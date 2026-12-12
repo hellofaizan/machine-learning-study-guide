@@ -35,6 +35,7 @@ def completion_history(library, today=None):
     start = today - timedelta(days=29)
     return {
         "currentStreak": streak,
+        "completedToday": completions[today],
         "history": [{"day": day.isoformat(), "completed": count}
                     for day, count in sorted(completions.items()) if day < start],
         "days": [{"day": day.isoformat(), "completed": completions[day]}
