@@ -14,7 +14,6 @@ import secrets
 import shlex
 import shutil
 import sqlite3
-import subprocess
 import sys
 from threading import Lock, Thread
 from time import sleep
@@ -309,8 +308,7 @@ class Library:
         dl = self.root / DL_DIR
         mit = self.root / MIT_DIR
         fast = self.root / FAST_DIR
-        if (ml / "1. machine-learning").is_dir():
-            self.build_ml(ml)
+        self.build_ml(ml)
         if ml.is_dir() or dl.is_dir():
             self.add("project", "Build one small ML project", "core",
                      "Practice evaluating a real model before moving on to deep learning.",
@@ -321,12 +319,11 @@ class Library:
                      )])], self.root)
         if dl.is_dir():
             self.build_dl(dl)
-        if fast.is_dir():
-            self.build_fast(fast)
-        if mit.is_dir():
-            self.build_mit(mit)
+        self.build_fast(fast)
+        self.build_mit(mit)
 
     def build_ml(self, root):
+        video_sources = legacy.course_sources()["ml_videos"]
         kinds = {"video": "Video", "quiz": "Quiz", "lab": "Notebook", "task": "Notebook",
                 "reading": "Reference", "online": "Online lab"}
         descriptions = ("Learn regression, classification, and gradient descent.",
@@ -354,6 +351,12 @@ class Library:
                                 play["captions"] = caption["file"]
                             links += [play, self.link(root, path, "Open in VLC", "vlc"),
                                       self.link(root, local("text"), "Transcript")]
+                            if not play:
+                                sources = video_sources[str(row["path"])]
+                                # Browsers without native HLS can use the regular video page.
+                                url = next((url for url in sources if not urlsplit(url).path.endswith(".m3u8")),
+                                           sources[0])
+                                links.append(dict(label="Watch online", action="external", url=url))
                         elif row["kind"] in {"lab", "task"}:
                             links += [self.link(root, path, "Open notebook", "open")]
                         elif row["kind"] == "online":
@@ -661,16 +664,11 @@ def runtime_files(root):
     return directory / f"{root_id}.lock", directory / f"{root_id}.url"
 
 
-def desktop_file():
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications" / f"{APP_ID}.desktop"
-
-
 def storage_locations(root):
     lock_file, _ = runtime_files(root)
     return {
         "progress": str(state_home() / "ml-course-map" / "progress.sqlite3"),
         "courses": str(root),
-        "launcher": str(desktop_file()),
         "runtime": str(lock_file.parent),
     }
 
@@ -882,10 +880,10 @@ def handler_for(library, page, token, host, notebooks=None):
                 except (OSError, sqlite3.Error):
                     return self.send_json(500, {"message": "Could not save progress."})
                 return self.send_json(200, {})
-            location = re.fullmatch(r"storage/(progress|courses|launcher|runtime)/open", route)
+            location = re.fullmatch(r"storage/(progress|courses|runtime)/open", route)
             if location:
                 path = Path(storage_locations(library.root)[location[1]])
-                if location[1] in {"progress", "launcher"}:
+                if location[1] == "progress":
                     path = path.parent
                 try:
                     if not path.is_dir():
@@ -923,26 +921,6 @@ def handler_for(library, page, token, host, notebooks=None):
             pass
 
     return Handler
-
-
-def desktop_quote(path):
-    escaped = str(path).replace("\\", "\\\\\\\\").replace("%", "%%")
-    for character in ('"', '`', '$'):
-        escaped = escaped.replace(character, "\\\\" + character)
-    return f'"{escaped}"'
-
-
-def desktop_entry(root=DEFAULT_ROOT):
-    command = f"{desktop_quote(Path(sys.executable))} -B {desktop_quote(Path(__file__).resolve())}"
-    if root != DEFAULT_ROOT:
-        command += f" --root {desktop_quote(root)}"
-    return ("[Desktop Entry]\nType=Application\nName=Machine Learning Study Guide\n"
-            "Comment=Open your ML courses and Jupyter notebooks in the browser\n"
-            f"Exec={command}\n"
-            f"Icon={HERE / 'assets/guide-icon.svg'}\nTerminal=false\nCategories=Education;\n"
-            "Keywords=Python;Coursera;Deep Learning;fast.ai;Study;\n"
-            "Actions=StopServer;\n\n[Desktop Action StopServer]\nName=Stop server\n"
-            f"Exec={command} --stop\n")
 
 
 def serve(library, page, no_browser, state_file):
@@ -991,8 +969,6 @@ def launch(root, page, no_browser=False):
             url_file.unlink(missing_ok=True)
             try:
                 library = Library(root, defer_exercises=True)
-                if not library.sections:
-                    raise ValueError(f"No course folders found at {root}. Use --root to point to your course library.")
                 serve(library, page, no_browser, url_file)
             finally:
                 url_file.unlink(missing_ok=True)
@@ -1039,19 +1015,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="Folder containing the course downloads")
     parser.add_argument("--no-browser", action="store_true", help="Print the local address and serve without opening a browser")
-    commands = parser.add_mutually_exclusive_group()
-    commands.add_argument("--install-launcher", action="store_true", help="Add the app to the desktop menu")
-    commands.add_argument("--stop", action="store_true", help="Shut down the running local guide server")
+    parser.add_argument("--stop", action="store_true", help="Shut down the running local guide server")
     args = parser.parse_args()
     root = args.root.expanduser().resolve()
-    if args.install_launcher:
-        target = desktop_file()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(desktop_entry(root), encoding="utf-8")
-        if shutil.which("update-desktop-database"):
-            subprocess.run(["update-desktop-database", str(target.parent)], check=False)
-        print(target)
-        return
     if args.stop:
         try:
             stop(root)

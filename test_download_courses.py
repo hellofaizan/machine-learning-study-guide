@@ -7,9 +7,10 @@ import unittest
 import zipfile
 
 from download_courses import (
-    archives_in, course_parser, download, guide, import_archive, merge, sha256, source_manifest,
+    archives_in, course_parser, download, guide, import_archive, merge, sha256,
     unpack, video_jobs,
 )
+from guide_support import course_sources
 
 
 class ImportTests(unittest.TestCase):
@@ -87,7 +88,7 @@ class ImportTests(unittest.TestCase):
 class DownloadSourcesTests(unittest.TestCase):
     def test_sources_cover_every_catalog_video(self):
         root = Path(self.enterContext(TemporaryDirectory()))
-        jobs = dict(video_jobs(root, source_manifest(), ("ml", "mit", "fast")))
+        jobs = dict(video_jobs(root, course_sources(), ("ml", "mit", "fast")))
         catalog = guide.legacy.COURSE
         expected_ml = {
             root / guide.ML_DIR / catalog["paths"][row["path"]]
@@ -101,7 +102,7 @@ class DownloadSourcesTests(unittest.TestCase):
         existing = next(iter(expected_ml))
         existing.parent.mkdir(parents=True)
         existing.write_bytes(b"studying")
-        self.assertNotIn(existing, dict(video_jobs(root, source_manifest(), ("ml",))))
+        self.assertNotIn(existing, dict(video_jobs(root, course_sources(), ("ml",))))
 
     def test_verify_selected_program_reports_incomplete_without_creating_cache(self):
         root = Path(self.enterContext(TemporaryDirectory()))

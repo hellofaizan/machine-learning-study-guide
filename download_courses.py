@@ -6,19 +6,18 @@ from contextlib import closing
 from dataclasses import dataclass
 import fcntl
 import hashlib
-import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
 import subprocess
-import sys
 import tarfile
 from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlsplit
 import zipfile
 
+from guide_support import course_sources
 import ml_learning_path as guide
 
 
@@ -233,10 +232,6 @@ def import_archive(key, source, checksum, root, cache):
         if not guide.visible_files(staged, guide.VIDEO_SUFFIX):
             raise ValueError("Archive has no lesson videos in the expected format.")
         merge(staged, root / PROGRAMS[key])
-
-
-def source_manifest():
-    return json.loads((guide.HERE / "catalog" / "course-sources.json").read_text())
 
 
 def present(path):
@@ -514,7 +509,7 @@ def archives_in(directory, explicit=()):
     return found
 
 
-def course_parser(description=__doc__, *, install_launcher=False):
+def course_parser(description=__doc__):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--root", type=Path, default=guide.DEFAULT_ROOT, help="Course library directory")
     parser.add_argument("--archive", action="append", default=[], metavar="KEY=FILE_OR_HTTPS")
@@ -525,11 +520,6 @@ def course_parser(description=__doc__, *, install_launcher=False):
                         help="Select ml, dl, mit, or fast (default: all four)")
     parser.add_argument("--verify", action="store_true", help="Report local coverage without downloading")
     parser.add_argument("--archives-dir", type=Path, help="Import archives named ml, dl, mit, or fast from this folder")
-    if install_launcher:
-        parser.set_defaults(install_launcher=True)
-    else:
-        parser.add_argument("--install-launcher", action="store_true",
-                            help="Add the downloaded library to the Linux app menu")
     return parser
 
 
@@ -563,7 +553,7 @@ def download(args, parser):
                 print(f"{key}: {error}", flush=True)
                 failed = True
         if not args.skip_public:
-            manifest = source_manifest()
+            manifest = course_sources()
             selected = [root / PROGRAMS[key] for key in programs]
             failed |= run_downloads((pkg.name, install_public, (pkg, cache))
                                     for pkg in public_packages(root)
@@ -581,10 +571,6 @@ def download(args, parser):
                               for path, urls in video_jobs(root, manifest, programs))
             failed |= run_downloads(extras)
     ready = verify(root, programs)
-    if args.install_launcher and not failed:
-        subprocess.run([sys.executable, "-B", str(guide.HERE / "ml_learning_path.py"),
-                        "--root", str(root), "--install-launcher"], check=True)
-        print("Open Machine Learning Study Guide from your app menu.")
     if failed:
         return 1
     return 0 if ready or args.skip_public or args.skip_videos else 2

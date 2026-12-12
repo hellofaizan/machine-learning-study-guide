@@ -4,7 +4,7 @@
 
 | File | Responsibility |
 | --- | --- |
-| `ml_learning_path.py` | Course catalog, registered file index, loopback HTTP routes, desktop entry, and server lifecycle |
+| `ml_learning_path.py` | Course catalog, registered file index, loopback HTTP routes, and server lifecycle |
 | `guide_support.py` | Original course identifiers, shared database schema, and Linux desktop dispatch |
 | `guide_progress.py` | Dated completion history and the current streak |
 | `guide_notebooks.py` | Loopback Jupyter Notebook startup, file URLs, and shutdown |
@@ -14,7 +14,7 @@
 | `assets/completion-chart.js` | Date ranges, monthly aggregation, and the completion chart |
 | `assets/guide.css` | Layout, typography, course meters, and responsive styles |
 | `download_courses.py` | Pinned public downloads, resumable cache, validated archive import, and offline coverage |
-| `setup_study_guide.py` | Isolated notebook environment, course setup, and launcher installation |
+| `setup_study_guide.py` | Isolated notebook environment and course setup |
 
 Plyr and the Adwaita Sans variable font are bundled with their licenses under `assets/plyr` and `assets/fonts`. The Markdown viewer uses the packages in `assets/markdown/package-lock.json`. From its folder, run `npm ci` and `npm run build` to regenerate the checked-in renderer. Browser dependencies are local.
 

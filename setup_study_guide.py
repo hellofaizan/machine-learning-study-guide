@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the notebook environment, prepare course materials, and add the Linux launcher."""
+"""Set up Jupyter Notebook and download the course materials."""
 import fcntl
 from pathlib import Path
 import shutil
@@ -34,7 +34,7 @@ def install_notebook():
 
 
 def main():
-    parser = download_courses.course_parser(__doc__, install_launcher=True)
+    parser = download_courses.course_parser(__doc__)
     args = parser.parse_args()
     try:
         if not args.verify:

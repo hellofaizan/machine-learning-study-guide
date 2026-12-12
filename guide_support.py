@@ -11,8 +11,12 @@ import shutil
 import sqlite3
 import subprocess
 
-COURSE = json.loads(Path(__file__).with_name("catalog").joinpath("ml-specialization.json").read_text(encoding="utf-8"))
+CATALOG_DIR = Path(__file__).with_name("catalog")
+COURSE = json.loads((CATALOG_DIR / "ml-specialization.json").read_text(encoding="utf-8"))
 
+
+def course_sources():
+    return json.loads((CATALOG_DIR / "course-sources.json").read_text(encoding="utf-8"))
 
 
 TEXT_TYPES = {".txt", ".md", ".srt", ".ipynb", ".py", ".csv", ".html", ".mplstyle"}

@@ -1040,7 +1040,7 @@ async function renderProgress(generation) {
 function renderStorageLocations(storage) {
   const entries = byId('storage-entries');
   for (const [key, label] of [['progress','Progress and study history'], ['courses','Course folders'],
-    ['launcher','App-menu entry'], ['runtime','Temporary server files']]) {
+    ['runtime','Temporary server files']]) {
     if (!storage[key]) continue;
     const row = el('div', undefined, 'row');
     const value = el('div');

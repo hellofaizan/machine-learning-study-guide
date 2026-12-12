@@ -354,14 +354,13 @@ class HTTPTests(unittest.TestCase):
         stored = json.loads(self.request("library")[2])["storage"]
         self.assertEqual(Path(stored["progress"]), self.root / "ml-course-map" / "progress.sqlite3")
         self.assertEqual(Path(stored["courses"]), self.root)
-        self.assertEqual(Path(stored["launcher"]).name, "ml-learning-path.desktop")
+        self.assertNotIn("launcher", stored)
 
     def test_open_storage_folders(self):
         expected = {"progress": self.root / "ml-course-map", "courses": self.root,
-                    "launcher": self.root, "runtime": self.root}
+                    "runtime": self.root}
         locations = {key: str(path) for key, path in expected.items()}
         locations["progress"] += "/progress.sqlite3"
-        locations["launcher"] += "/ml-learning-path.desktop"
         expected["progress"].mkdir(exist_ok=True)
         origin = {"Origin": self.origin}
         with patch.object(guide, "storage_locations", return_value=locations), \
@@ -371,7 +370,7 @@ class HTTPTests(unittest.TestCase):
             for key, folder in expected.items():
                 self.assertEqual(self.request(f"storage/{key}/open", "POST", origin)[0], 200)
                 launch.assert_called_with(folder)
-            self.assertEqual(launch.call_count, 4)
+            self.assertEqual(launch.call_count, 3)
 
     def test_completion_history_is_scoped_to_tracked_items_and_updates_after_undo(self):
         origin = {"Origin": self.origin}
@@ -512,22 +511,7 @@ class HTTPTests(unittest.TestCase):
                 self.assertEqual(response.read(), b"PNG")
 
 
-class DesktopTests(unittest.TestCase):
-    def test_desktop_format_and_install_path(self):
-        with TemporaryDirectory() as directory:
-            result = subprocess.run(
-                [sys.executable, "-B", str(guide.HERE / "ml_learning_path.py"), "--install-launcher"],
-                capture_output=True, text=True, timeout=10, check=True,
-                env={**os.environ, "XDG_DATA_HOME": directory},
-            )
-            target = Path(result.stdout.strip())
-            self.assertEqual(target, Path(directory) / "applications/ml-learning-path.desktop")
-            self.assertIn("Terminal=false", target.read_text())
-            self.assertIn(str(guide.HERE / "ml_learning_path.py"), target.read_text())
-            self.assertIn("[Desktop Action StopServer]", target.read_text())
-            self.assertIn("--stop", target.read_text())
-            self.assertIn("Icon=" + str(guide.HERE / "assets/guide-icon.svg"), target.read_text())
-
+class LaunchTests(unittest.TestCase):
     def test_repeated_launch_reuses_running_page(self):
         library = guide.Library(CATALOG_ROOT)
         with TemporaryDirectory() as directory, patch.dict(os.environ, XDG_RUNTIME_DIR=directory):
@@ -548,9 +532,6 @@ class DesktopTests(unittest.TestCase):
     def test_terminal_stop_shuts_down_and_preserves_progress(self):
         with TemporaryDirectory() as tmp:
             directory = Path(tmp)
-            lectures = directory / guide.MIT_DIR / "lectures"
-            lectures.mkdir(parents=True)
-            (lectures / "01 - Test lecture.mp4").write_bytes(b"short test fixture")
             base = [sys.executable, "-B", str(guide.HERE / "ml_learning_path.py"), "--root", tmp]
             env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "XDG_STATE_HOME": tmp}
             with subprocess.Popen(base + ["--no-browser"], stdout=subprocess.PIPE, text=True, env=env) as process:
@@ -561,7 +542,12 @@ class DesktopTests(unittest.TestCase):
                     self.assertTrue(url.startswith("http://127.0.0.1:"))
                     with urlopen(url + "library", timeout=5) as response:
                         payload = json.load(response)
-                    key = payload["sections"][0]["units"][0]["items"][0]["id"]
+                    self.assertFalse(any((directory / name).exists() for name in guide.PROGRAM_DIRECTORIES.values()))
+                    sections = {section["id"]: section for section in payload["sections"]}
+                    self.assertTrue({"ml-1", "mit", "fast-1"} <= sections.keys())
+                    first_video = items(sections["ml-1"])[0]
+                    self.assertEqual([link["action"] for link in first_video["links"]], ["external"])
+                    key = first_video["id"]
                     progress_db = Path(payload["storage"]["progress"])
                     address = urlsplit(url)
                     write = Request(url + f"progress/{key}/complete", method="POST",
