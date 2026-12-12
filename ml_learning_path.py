@@ -34,6 +34,7 @@ DL_DIR = "Deep Learning Specialization"
 MIT_DIR = "MIT 6.S191 - Introduction to Deep Learning"
 FAST_DIR = "fast.ai - Practical Deep Learning for Coders"
 DEFAULT_ROOT = HERE
+THEMES = {"system", "light", "dark", "sepia", "midnight", "aubergine"}
 PROGRAM_DIRECTORIES = dict(ml=ML_DIR, dl=DL_DIR, mit=MIT_DIR, fast=FAST_DIR)
 OFFLINE_TARGETS = {
     "ml": ((42, 63, 46), 68),
@@ -193,8 +194,6 @@ class Library:
                             entry["visitKey"] = link["visitKey"]
                             if link.get("markdown"):
                                 entry["markdown"] = True
-                            if link.get("notebook"):
-                                entry["notebook"] = True
                 crumbs = [{"name": name, "file": base_id}]
                 for parent in reversed(folder.relative_to(base).parents):
                     if not parent.parts:
@@ -232,7 +231,7 @@ class Library:
                 if action == "view":
                     link["action"] = "open"
             if location.suffix.lower() == ".ipynb" and action in {"view", "open"}:
-                link.update(label="Open in Jupyter", action="open", notebook=True)
+                link.update(label="Open", action="open")
             file_key = hashlib.sha256(f"{root.name}/{relative}".encode()).hexdigest()[:24]
             self.visit_keys.add(file_key)
             link["visitKey"] = file_key
@@ -590,7 +589,7 @@ class Library:
             if not self.study_position(value)[0]:
                 raise KeyError(value)
         elif key == "theme":
-            if value not in {"light", "dark", "system"}:
+            if value not in THEMES:
                 raise KeyError(value)
         elif key.startswith("visited/"):
             if key.removeprefix("visited/") not in self.visit_keys:
@@ -853,7 +852,7 @@ def handler_for(library, page, token, host, notebooks=None):
                     self.server.shutdown()
                 return
             week = re.fullmatch(r"position/([a-z0-9-]+/w\d{1,3}(?:/[a-z0-9-]{1,100}/(?:\d{1,6}|-))?)", route)
-            theme = re.fullmatch(r"theme/(light|dark|system)", route)
+            theme = re.fullmatch(r"theme/([a-z-]{1,20})", route)
             playback = re.fullmatch(r"playback/([a-f0-9]{24})/(\d{1,5})", route)
             visited = re.fullmatch(r"(visited/[a-f0-9]{24})", route)
             if week or theme or playback or visited:

@@ -8,6 +8,7 @@ const mobileView = matchMedia('(max-width: 650px)');
 const search = byId('search');
 const searchForm = byId('global-search');
 const searchToggle = byId('search-toggle');
+const themePicker = byId('theme-picker');
 const themeToggle = byId('theme-toggle');
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 const searchCourse = byId('search-course');
@@ -37,6 +38,7 @@ const programBlocks = new Map();
 const lastWeekByCourse = new Map();
 const studySteps = new Map();
 let theme = 'system';
+let themeSave = Promise.resolve();
 let activeWeek;
 let activeItem;
 let activeScroll;
@@ -110,10 +112,19 @@ function showSearch(open, focus = true) {
 
 function applyTheme(preference = theme) {
   theme = preference;
-  const dark = theme === 'dark' || (theme === 'system' && systemDark.matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  themeToggle.setAttribute('aria-pressed', String(dark));
-  themeToggle.querySelector('use').setAttribute('href', dark ? '#icon-sun' : '#icon-moon');
+  if (themePicker) {
+    themePicker.value = preference;
+    theme = themePicker.value || 'system';
+    themePicker.value = theme;
+  }
+  const appearance = theme === 'system' ? (systemDark.matches ? 'dark' : 'light') : theme;
+  document.documentElement.dataset.theme = appearance;
+  // A guide instance started before the update may still serve the theme toggle.
+  if (themeToggle) {
+    const isDark = ['dark', 'midnight', 'aubergine'].includes(appearance);
+    themeToggle.setAttribute('aria-pressed', String(isDark));
+    themeToggle.querySelector('use').setAttribute('href', isDark ? '#icon-sun' : '#icon-moon');
+  }
 }
 
 function note(message, error = false) {
@@ -509,8 +520,7 @@ function actions(links, title, compact = false, step) {
     return wrapper;
   }
   const [first, ...remaining] = links;
-  const main = action(first.file !== undefined && first.action !== 'browse' && !first.notebook ?
-    {...first, label:'Open'} : first,
+  const main = action(first.file !== undefined && first.action !== 'browse' ? {...first, label:'Open'} : first,
                       title, true, step);
   main.title = first.action === 'play' ? 'Play in the guide' : first.label;
   wrapper.append(main);
@@ -641,7 +651,7 @@ function celebrateCompletion({item, week}, row, soundReady) {
   notice.append(mark, text);
   celebrationTimer = setTimeout(() => notice.replaceChildren(), level ? 6500 : 3500);
   if (row && !reducedMotion.matches) {
-    row.animate([{outline:'2px solid var(--teal)', outlineOffset:'-2px'},
+    row.animate([{outline:'2px solid var(--accent)', outlineOffset:'-2px'},
                  {outline:'2px solid transparent', outlineOffset:'-2px'}], {duration:240});
   }
 }
@@ -921,8 +931,7 @@ function fileRow(entry, showPath = false) {
   if (showPath) name.append(el('span', entry.program + ' / ' + entry.relative, 'asset-path'));
   const links = entry.folder ? [{label:'Browse folder', action:'browse', file:entry.file},
                                 {label:'File manager', action:'open', file:entry.file}] :
-    [{label:entry.notebook ? 'Open in Jupyter' : 'Open', action:'open', file:entry.file,
-      visitKey:entry.visitKey, markdown:entry.markdown, notebook:entry.notebook},
+    [{label:'Open', action:'open', file:entry.file, visitKey:entry.visitKey, markdown:entry.markdown},
      {label:'View or download', action:'view', file:entry.file, visitKey:entry.visitKey}];
   applyVisited(row, entry.visitKey);
   row.append(name, actions(links, entry.name, !entry.folder));
@@ -1367,10 +1376,16 @@ document.addEventListener('click', event => {
   navigate(link.hash);
 });
 searchToggle.addEventListener('click', () => showSearch(searchForm.hidden));
-themeToggle.addEventListener('click', () => {
-  const preference = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+function changeTheme(preference) {
   applyTheme(preference);
-  if (canSave) request('theme/' + preference, {method:'POST', keepalive:true}).catch(error => note(error.message, true));
+  if (canSave) {
+    themeSave = themeSave.then(() => request('theme/' + preference, {method:'POST', keepalive:true}))
+      .catch(error => note(error.message, true));
+  }
+}
+themePicker?.addEventListener('change', () => changeTheme(themePicker.value));
+themeToggle?.addEventListener('click', () => {
+  changeTheme(themeToggle.getAttribute('aria-pressed') === 'true' ? 'light' : 'dark');
 });
 systemDark.addEventListener('change', () => applyTheme());
 applyTheme();
@@ -1454,4 +1469,6 @@ if (location.protocol === 'file:') {
   window.addEventListener('focus', refreshHeaderStreak);
 }).catch(error => {
   content.textContent = error.message;
+}).finally(() => {
+  if (themePicker) themePicker.disabled = false;
 });

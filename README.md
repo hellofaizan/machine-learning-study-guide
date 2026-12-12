@@ -20,11 +20,11 @@ python3 -B setup_study_guide.py
 
 Setup creates an isolated Python 3.12 environment in `.venv`, installs Jupyter Notebook and common course packages, downloads MIT and fast.ai materials, and adds **Machine Learning Study Guide** to your app menu. It can install Python 3.12 automatically. Rerunning setup keeps existing course files and refreshes the launcher.
 
-Open **Machine Learning Study Guide** from your app menu. **Open in Jupyter** opens the selected notebook in a browser tab with its course files available. The guide starts a local Notebook server on the first click and stops it along with the guide. Save any open notebooks before selecting **Stop server**.
+Open **Machine Learning Study Guide** from your app menu. Clicking **Open** on a notebook launches it in Jupyter Notebook in your browser. The guide starts a local Notebook server on the first click and stops it along with the guide. Save any open notebooks before selecting **Stop server**.
 
 Setup needs Python 3.11 or newer with `venv` and `ensurepip`, curl, and several GB of free space for the packages. It installs CPU builds for the shared environment. Some labs also use their own datasets, cloud credentials, GPU runtimes, or older package versions. Follow the instructions in those notebooks. VLC and Obsidian are optional desktop integrations.
 
-Coursera materials can be imported in the same setup run using `--archives-dir` or `--archive`. See [Download and restore materials](#download-and-restore-materials).
+The Machine Learning Specialization and Deep Learning Specialization are imported from Coursera archives you supply using `--archives-dir` or `--archive`. See [Download and restore materials](#download-and-restore-materials).
 
 Already have the course folders? Set up Jupyter and the launcher while skipping public downloads:
 
@@ -93,7 +93,9 @@ Official sources
 
 The guide opens where you left off. Use **Hide completed** or **Next unfinished** to move through the remaining work.
 
-Click the search icon in the header or press `/`. Use **Filters** to combine course, subsection, completion status, and material type. Expand a program in the sidebar to see its courses and their progress, then expand a course to see its weeks. Opening an item marks it visited. The checkbox records completion. The theme button remembers your light or dark mode choice.
+Click the search icon in the header or press `/`. Use **Filters** to combine course, subsection, completion status, and material type. Expand a program in the sidebar to see its courses and their progress, then expand a course to see its weeks. Opening an item marks it visited. The checkbox records completion.
+
+The header’s **Theme** menu remembers your choice of Light, Dark, Sepia, Midnight, or Aubergine. **System** follows your device’s light or dark setting.
 
 In a video, press **←** or **→** to seek 10 seconds and **Shift+,** or **Shift+.** to change playback speed. These shortcuts work as soon as the player opens. A seek entered while the video loads runs as soon as its duration is ready. The player shows the jump and the current speed, and you can mark the lesson complete from the player.
 

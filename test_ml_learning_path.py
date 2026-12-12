@@ -299,7 +299,7 @@ class HTTPTests(unittest.TestCase):
         path = self.root / "lab #1.ipynb"
         path.write_text("{}")
         link = self.library.link(self.root, path, "Open notebook")
-        self.assertEqual((link["label"], link["action"]), ("Open in Jupyter", "open"))
+        self.assertEqual((link["label"], link["action"]), ("Open", "open"))
         file = link["file"]
         origin = {"Origin": self.origin}
         url = "http://127.0.0.1:8888/notebooks/lab%20%231.ipynb?token=test"
@@ -474,10 +474,13 @@ class HTTPTests(unittest.TestCase):
 
     def test_theme_saves_and_is_visible_on_later_requests(self):
         self.assertEqual(self.request("theme/dark", "POST")[0], 403)
-        self.assertEqual(self.request("theme/unknown", "POST", {"Origin": self.origin})[0], 404)
-        self.assertEqual(self.request("theme/dark", "POST", {"Origin": self.origin})[0], 200)
-        resume = json.loads(self.request("library")[2])["resume"]
-        self.assertEqual(resume["theme"], "dark")
+        origin = {"Origin": self.origin}
+        for theme in ("system", "light", "dark", "sepia", "midnight", "aubergine"):
+            with self.subTest(theme=theme):
+                self.assertEqual(self.request(f"theme/{theme}", "POST", origin)[0], 200)
+                self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], theme)
+        self.assertEqual(self.request("theme/unknown", "POST", origin)[0], 404)
+        self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], "aubergine")
 
     def test_exercise_index_can_be_deferred_without_changing_registered_ids(self):
         exercise = self.root / guide.MIT_DIR / "exercise"
