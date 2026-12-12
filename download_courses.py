@@ -287,7 +287,8 @@ def install_video(path, sources, root, cache):
     failures = []
     stream_sources = []
     for url in sources:
-        if urlsplit(url).hostname != "video.deeplearning.ai":
+        source = urlsplit(url)
+        if source.hostname != "video.deeplearning.ai" or not source.path.endswith(".mp4"):
             stream_sources.append(url)
             continue
         try:
