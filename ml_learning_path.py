@@ -32,7 +32,7 @@ DL_DIR = "Deep Learning Specialization"
 MIT_DIR = "MIT 6.S191 - Introduction to Deep Learning"
 FAST_DIR = "fast.ai - Practical Deep Learning for Coders"
 DEFAULT_ROOT = HERE
-THEMES = {"system", "light", "dark", "sepia", "aubergine"}
+THEMES = {"system", "light", "dark", "sepia", "aubergine", "orbit", "dawn"}
 LEGACY_THEMES = {"glacier": "light", "blush": "sepia", "midnight": "dark", "glossy": "aubergine"}
 PROGRAM_DIRECTORIES = dict(ml=ML_DIR, dl=DL_DIR, mit=MIT_DIR, fast=FAST_DIR)
 OFFLINE_TARGETS = {
@@ -79,7 +79,7 @@ ML_OPTIONAL_LABS = {
 }
 ML_LAB_ARCHIVE = "https://github.com/mohadeseh-ghafoori/Coursera-Machine-Learning-Specialization"
 ASSETS = {
-    "assets/ridge.webp", "assets/guide.css", "assets/guide.js", "assets/completion-chart.js", "assets/fonts/adwaita-sans.woff2", "assets/guide-icon.svg",
+    "assets/sky.js", "assets/ridge.webp", "assets/guide.css", "assets/guide.js", "assets/completion-chart.js", "assets/fonts/adwaita-sans.woff2", "assets/guide-icon.svg",
     "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
     "assets/plyr/plyr.svg", "assets/plyr/blank.mp4",
     "assets/markdown/renderer.js", "assets/markdown-viewer.js",

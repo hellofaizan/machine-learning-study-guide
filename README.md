@@ -52,13 +52,16 @@ MLP opens in your browser. Keep the terminal open while studying and press **Ctr
 - **One place to come back to.** MLP remembers your lesson and local video position. Search across courses and filter by activity type or completion.
 - **Practice as you go.** Play downloaded lectures, open local notebooks in Jupyter, and check off lectures, labs, and quizzes.
 - **See your study history.** The progress view shows daily activity, totals, and course completion. Progress is saved locally.
-- **Four looks.** Alpine and Paperback for light mode. Terminal and Ultraviolet for dark mode. System follows your device.
+- **Six looks.** Try Dawn or Orbit for a live 3D landscape, or choose Alpine, Paperback, Terminal or Ultraviolet. System follows your device. The appearance menu also controls motion, ambient sound and completion chimes.
+- **Find your next activity.** The orange segment marks the activity Continue opens. Required activities come first, followed by unfinished optional ones.
 
-| Offline lecture player | Progress in Ultraviolet |
+| Dawn · live light theme | Orbit · live dark theme |
 | --- | --- |
+| ![Sunlit planet above a blue terrain mesh](docs/screenshots/dawn.png) | ![Ringed planet and moving terrain in Orbit](docs/screenshots/orbit.png) |
+| **Offline lecture player** | **Progress in Ultraviolet** |
 | ![MIT 6.S191 lecture in MLP’s built-in video player](docs/screenshots/video-player.png) | ![Study dashboard with daily completion counts and course totals](docs/screenshots/progress-dark.png) |
 | **Jupyter Notebook** | **Light and dark themes** |
-| ![An MIT lab opened from MLP in Jupyter Notebook](docs/screenshots/jupyter-notebook.png) | ![Appearance menu with System, two light themes, and two dark themes](docs/screenshots/appearance.png) |
+| ![An MIT lab opened from MLP in Jupyter Notebook](docs/screenshots/jupyter-notebook.png) | ![Appearance menu with live and static themes, motion and sound controls](docs/screenshots/appearance.png) |
 
 Screenshots use sample progress. [See course search](docs/screenshots/search.png).
 

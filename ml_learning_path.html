@@ -56,6 +56,11 @@
       <div class="theme-panel" role="group" aria-label="Appearance">
         <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
         <fieldset>
+          <legend>Live 3D</legend>
+          <button type="button" data-theme-choice="dawn" aria-pressed="false">Dawn</button>
+          <button type="button" data-theme-choice="orbit" aria-pressed="false">Orbit</button>
+        </fieldset>
+        <fieldset>
           <legend>Light</legend>
           <button type="button" data-theme-choice="light" aria-pressed="false">Alpine</button>
           <button type="button" data-theme-choice="sepia" aria-pressed="false">Paperback</button>
@@ -65,10 +70,18 @@
           <button type="button" data-theme-choice="dark" aria-pressed="false">Terminal</button>
           <button type="button" data-theme-choice="aubergine" aria-pressed="false">Ultraviolet</button>
         </fieldset>
+        <div class="sensory">
+          <label><input type="checkbox" id="motion"> Motion</label>
+          <label><input type="checkbox" id="ambient"> Ambient sound</label>
+          <label><input type="checkbox" id="chimes" checked> Completion chimes</label>
+        </div>
       </div>
     </details>
     <button type="button" class="toolbar-button" id="data-toggle" aria-label="Data and server" title="Data and server" aria-haspopup="dialog" aria-controls="data-dialog">
       <svg class="icon" aria-hidden="true"><use href="#icon-server"/></svg><span>Server</span>
+    </button>
+    <button type="button" class="toolbar-button" id="about-toggle" aria-label="About MLP and source code" title="About MLP and source code" aria-haspopup="dialog">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.5"/></svg>
     </button>
   </div>
   <form id="global-search" class="searchbar" role="search" aria-label="Search all courses" hidden>
@@ -103,6 +116,30 @@
 </div>
 <div id="celebration" class="celebration" role="status"></div>
 <div id="status" class="status" role="status"></div>
+<dialog id="about" aria-labelledby="about-title">
+  <div class="dialog-head">
+    <img src="assets/guide-icon.svg" width="46" height="46" alt="">
+    <form method="dialog"><button autofocus>Close</button></form>
+  </div>
+  <h2 id="about-title">Machine Learning Path</h2>
+  <p>Study lectures, work through notebooks and track your progress on your own computer. Your study history stays local.</p>
+  <section>
+    <h3>Built by Junaid Ashraf <small>@sickboydroid</small></h3>
+    <p>Also the creator of <a href="https://github.com/sickboydroid/MateIt" target="_blank" rel="noopener noreferrer">MateIt</a>, a browser extension for Chess.com.</p>
+    <div class="about-links">
+      <a href="https://www.linkedin.com/in/sickboydroid/" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
+      <a href="https://github.com/sickboydroid" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      <a href="https://www.patreon.com/cw/sickboydroid" target="_blank" rel="noopener noreferrer">Patreon ↗</a>
+    </div>
+  </section>
+  <section>
+    <h3>Source code</h3>
+    <div class="about-links">
+      <a href="https://github.com/sickboydroid/mlp-study" target="_blank" rel="noopener noreferrer">View MLP on GitHub ↗</a>
+      <a href="https://github.com/sickboydroid/mlp-study/issues" target="_blank" rel="noopener noreferrer">Report an issue ↗</a>
+    </div>
+  </section>
+</dialog>
 <dialog id="data-dialog" aria-labelledby="data-title">
   <div class="dialog-head">
     <h2 id="data-title">Data &amp; server</h2>
@@ -168,6 +205,7 @@
 <script src="assets/plyr/plyr.min.js"></script>
 <script src="assets/markdown-viewer.js"></script>
 <script src="assets/completion-chart.js"></script>
+<script src="assets/sky.js"></script>
 <script src="assets/guide.js"></script>
 </body>
 </html>

@@ -26,6 +26,8 @@ const previewMarkdown = createMarkdownViewer(previewDialog, request);
 const playerComplete = byId('player-complete');
 const chooser = byId('app-chooser');
 const dataDialog = byId('data-dialog');
+const about = byId('about');
+byId('about-toggle')?.addEventListener('click', () => about.showModal());
 const kinds = {Video:['▶','Lecture'], Notebook:['◇','Lab'], Quiz:['?','Quiz'],
   Assignment:['✎','Assignment'], Reference:['≡','Reading'], Slides:['≡','Slides'],
   'Online lab':['↗','Online lab'], Project:['✎','Project']};
@@ -33,6 +35,15 @@ const programTitles = {ml:'Machine Learning Specialization', project:'Project ch
   dl:'Deep Learning Specialization', fast:'fast.ai', mit:'MIT 6.S191'};
 const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const sky = window.createSky?.(byId('motion'), reducedMotion);
+const syncAmbience = window.createAmbience?.(byId('ambient'), player);
+const dialogs = new MutationObserver(() => {
+  sky?.refresh();
+  syncAmbience?.();
+});
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialogs.observe(dialog, {attributes:true, attributeFilter:['open']});
+}
 const units = [];
 const unitById = new Map();
 const sections = new Map();
@@ -123,6 +134,7 @@ function applyTheme(preference = theme) {
   if (oldThemePicker) oldThemePicker.value = theme;
   for (const button of themeChoices) button.setAttribute('aria-pressed', String(button === choice));
   document.documentElement.dataset.theme = theme === 'system' ? (systemDark.matches ? 'dark' : 'light') : theme;
+  sky?.mount(document.documentElement.dataset.theme, content.querySelector('.cover'));
 }
 
 function sidebarLimit() {
@@ -153,7 +165,7 @@ sidebarResize?.addEventListener('pointerdown', event => {
   if (event.button !== 0 || !event.isPrimary) return;
   event.preventDefault();
   sidebarDrag = {pointer:event.pointerId, x:event.clientX, width:nav.getBoundingClientRect().width};
-  sidebarResize.focus({preventScroll:true});
+  sidebarResize.blur();
   sidebarResize.setPointerCapture(event.pointerId);
   layout.classList.add('resizing');
 });
@@ -637,6 +649,7 @@ async function refreshHeaderActivity() {
     if (generation === activityRequest) {
       const today = byId('header-today');
       if (today) today.textContent = (data.completedToday ?? data.days.at(-1)?.completed ?? 0).toLocaleString();
+      byId('header-streak').parentElement.classList.toggle('burning', data.currentStreak > 0);
       byId('header-streak').textContent = data.currentStreak.toLocaleString() + (today ? 'd' : '-day streak');
     }
   } catch {
@@ -656,7 +669,7 @@ function unlockCompletionSound() {
 }
 
 function playCompletionSound(level) {
-  if (audio?.state !== 'running') return;
+  if (audio?.state !== 'running' || !byId('chimes')?.checked) return;
   const notes = [
     [659.25, 880],
     [587.33, 739.99, 880],
@@ -736,7 +749,7 @@ async function setCompletion(id, next) {
   const step = studySteps.get(id);
   if (!canSave || !step || savingCompletions.has(id)) return;
   rememberStep(step.week, step.item);
-  const soundReady = next ? unlockCompletionSound() : undefined;
+  const soundReady = next && byId('chimes')?.checked ? unlockCompletionSound() : undefined;
   savingCompletions.add(id);
   const check = byId('step-' + id)?.querySelector('input');
   if (check) check.disabled = true;
@@ -909,9 +922,14 @@ function updateWeekProgress() {
   steps.forEach(({item}, index) => {
     const mark = rail.children[index];
     mark.classList.toggle('done', completed.has(item.id));
-    mark.classList.toggle('next', next?.item === item);
+    const upcoming = next?.item === item;
+    mark.classList.toggle('next', upcoming);
+    mark.title = (upcoming ? 'Up next' : completed.has(item.id) ? 'Completed' : 'Incomplete') + ' · ' + item.title;
   });
-  jump.title = next?.item.title || '';
+  jump.title = next ? 'Next unfinished · ' + next.item.title : '';
+  const key = tools.querySelector('.next-key');
+  key.hidden = !next;
+  key.title = jump.title;
   jump.hidden = !next;
   if (next) jump.href = lessonPath(next);
   const toggle = tools.querySelector('button');
@@ -944,6 +962,7 @@ function renderWeek(week, focusItem) {
   const cover = heading(section.title + period + tier, info.title, '', links);
   cover.classList.add('cover');
   content.append(cover);
+  sky?.mount(document.documentElement.dataset.theme, cover);
   const list = el('div');
   list.id = 'week-lessons';
   if (canSave && week.steps.length) {
@@ -958,7 +977,9 @@ function renderWeek(week, focusItem) {
     for (const step of week.steps) rail.append(el('span'));
     const progress = progressMeter('Week progress', week.steps);
     progress.classList.add('sr-only');
-    meter.append(tally, progress, rail);
+    const caption = el('div', undefined, 'meter-caption');
+    caption.append(tally, el('span', 'Up next', 'next-key'));
+    meter.append(caption, progress, rail);
     const toggle = button('Hide completed', () => {
       hideCompleted = !hideCompleted;
       delete tools.dataset.showItem;
@@ -1094,6 +1115,7 @@ async function renderProgress(generation) {
   const cover = heading('Study history', 'Progress');
   cover.classList.add('cover');
   content.append(cover);
+  sky?.mount(document.documentElement.dataset.theme, cover);
 
   const overview = topic('Overall progress');
   const summary = el('div', undefined, 'progress-summary');
@@ -1332,6 +1354,7 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
     if ((move || resume || !activeWeek) && !preserveMobile) openBranch(week.section);
     target = activeItem;
   }
+  sky?.mount(null);
   content.replaceChildren();
   markNavigation(studyView ? week : null, page);
   try {
@@ -1471,6 +1494,28 @@ function navigate(hash, {preserveMobile = false} = {}) {
   return render({move:true, preserveMobile, resume});
 }
 
+// Dismiss transient controls without interfering with clicks inside their panels.
+function closeMenus(inside) {
+  for (const menu of document.querySelectorAll('.file-actions[open], #theme-control[open], #search-filters[open]')) {
+    if (!menu.contains(inside)) menu.open = false;
+  }
+}
+document.addEventListener('pointerdown', event => closeMenus(event.target), true);
+document.addEventListener('focusin', event => closeMenus(event.target));
+document.addEventListener('scroll', event => {
+  if (event.target === document || event.target === nav || event.target === studyPane) closeMenus();
+}, {capture:true, passive:true});
+window.addEventListener('resize', () => closeMenus());
+window.addEventListener('blur', () => closeMenus());
+document.addEventListener('toggle', event => {
+  const menu = event.target;
+  if (!menu.open || !menu.matches('.file-actions')) return;
+  const panel = menu.querySelector('.file-menu');
+  menu.classList.remove('above');
+  const rect = panel.getBoundingClientRect();
+  menu.classList.toggle('above', rect.bottom > innerHeight - 8 && rect.top > innerHeight/2);
+}, true);
+
 document.addEventListener('click', event => {
   if (!searchForm.hidden && !event.target.closest('#global-search, #search-toggle')) showSearch(false, false);
   if (themeControl?.open && !themeControl.contains(event.target)) themeControl.open = false;
@@ -1526,7 +1571,13 @@ byId('clear-filters').addEventListener('click', () => {
   refreshSearch();
 });
 document.addEventListener('keydown', event => {
-  if (player.open || chooser.open || previewDialog.open || dataDialog.open) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (event.key === 'Escape' && document.querySelector('.file-actions[open]')) {
+    const menu = document.querySelector('.file-actions[open]');
+    menu.open = false;
+    menu.querySelector('summary').focus({preventScroll:true});
+    return;
+  }
   if (event.key === 'Escape' && themeControl?.open) {
     themeControl.open = false;
     themeControl.querySelector('summary').focus({preventScroll:true});

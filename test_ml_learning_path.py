@@ -246,6 +246,7 @@ class HTTPTests(unittest.TestCase):
                             ("assets/plyr/plyr.svg", "image/svg+xml"),
                             ("assets/completion-chart.js", "javascript"),
                             ("assets/fonts/adwaita-sans.woff2", "font/woff2"),
+                            ("assets/sky.js", "javascript"),
                             ("assets/ridge.webp", "image/webp"),
                             ("assets/guide-icon.svg", "image/svg+xml")):
             with self.subTest(asset=asset):
@@ -521,7 +522,7 @@ class HTTPTests(unittest.TestCase):
     def test_theme_saves_and_is_visible_on_later_requests(self):
         self.assertEqual(self.request("theme/dark", "POST")[0], 403)
         origin = {"Origin": self.origin}
-        for theme in ("system", "light", "dark", "sepia", "aubergine"):
+        for theme in ("system", "light", "dark", "sepia", "orbit", "dawn", "aubergine"):
             with self.subTest(theme=theme):
                 self.assertEqual(self.request(f"theme/{theme}", "POST", origin)[0], 200)
                 self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], theme)
