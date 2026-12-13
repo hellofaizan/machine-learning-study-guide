@@ -1,5 +1,6 @@
 """Open registered course notebooks in a local Jupyter Notebook server."""
 from contextlib import suppress
+from http.client import HTTPConnection, HTTPException
 import importlib.util
 import json
 import os
@@ -48,8 +49,10 @@ class NotebookServer:
             if importlib.util.find_spec("notebook") is None:
                 raise OSError("Jupyter Notebook is unavailable. Run python3 setup_study_guide.py --skip-public.")
             python = Path(sys.executable)
-        if self.runtime is None:
-            self.runtime = TemporaryDirectory(prefix="ml-study-jupyter-")
+        if self.runtime is not None:
+            self.stop_process()
+            self.runtime.cleanup()
+        self.runtime = TemporaryDirectory(prefix="ml-study-jupyter-", ignore_cleanup_errors=WINDOWS)
         runtime = Path(self.runtime.name)
         log = runtime / "jupyter.log"
         self.token = secrets.token_urlsafe(24)
@@ -77,23 +80,44 @@ class NotebookServer:
             with log.open("w", encoding="utf-8") as output:
                 self.process = subprocess.Popen(command, cwd=display_path(self.root), env=env, stdin=subprocess.DEVNULL,
                                                 stdout=output, stderr=subprocess.STDOUT)
-            info = runtime / f"jpserver-{self.process.pid}.json"
-            deadline = monotonic() + 25
+            deadline = monotonic() + 45
             while self.process.poll() is None and monotonic() < deadline:
-                with suppress(FileNotFoundError, json.JSONDecodeError):
-                    server = json.loads(info.read_text(encoding="utf-8"))
-                    self.port = server["port"]
-                    return
+                # The Windows venv launcher starts Python as a child with a different PID.
+                for info in runtime.glob("jpserver-*.json"):
+                    with suppress(FileNotFoundError, json.JSONDecodeError):
+                        server = json.loads(info.read_text(encoding="utf-8"))
+                        self.port = server["port"]
+                        return
                 sleep(0.1)
         except OSError as error:
             self.stop_process()
             raise OSError("Could not launch Jupyter Notebook. Rerun setup_study_guide.py.") from error
+        token = self.token
         self.stop_process()
-        raise OSError(f"Jupyter Notebook did not start. See {log}. Rerun setup_study_guide.py if packages are missing.")
+        detail = ""
+        with suppress(OSError):
+            detail = "\n".join(log.read_text(encoding="utf-8", errors="replace").replace(token, "[token]").splitlines()[-6:])
+        message = "Jupyter Notebook did not start. Rerun setup_study_guide.py if packages are missing."
+        raise OSError(f"{message}\n{detail}" if detail else message)
 
     def stop_process(self):
         process = self.process
+        if self.port is not None:
+            connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
+            try:
+                connection.request("POST", "/api/shutdown", headers={"Authorization": f"token {self.token}"})
+                if connection.getresponse().status < 300 and process is not None:
+                    process.wait(timeout=5)
+            except (OSError, HTTPException, subprocess.TimeoutExpired):
+                pass
+            finally:
+                connection.close()
         if process is not None and process.poll() is None:
+            if WINDOWS:
+                # Closing the launcher alone can leave its Jupyter child and kernels running.
+                with suppress(OSError, subprocess.TimeoutExpired):
+                    subprocess.run(["taskkill.exe", "/pid", str(process.pid), "/t", "/f"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             process.terminate()
             try:
                 process.wait(timeout=5)
@@ -101,6 +125,7 @@ class NotebookServer:
                 process.kill()
                 process.wait()
         self.process = None
+        self.port = None
 
     def close(self):
         with self.lock:
