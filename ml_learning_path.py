@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open the local Gradient Desk study guide."""
+"""Open MLP (Machine Learning Path) in your browser."""
 import argparse
 from contextlib import closing, contextmanager, suppress
 import fcntl
@@ -33,7 +33,8 @@ DL_DIR = "Deep Learning Specialization"
 MIT_DIR = "MIT 6.S191 - Introduction to Deep Learning"
 FAST_DIR = "fast.ai - Practical Deep Learning for Coders"
 DEFAULT_ROOT = HERE
-THEMES = {"system", "light", "dark", "sepia", "midnight", "aubergine", "glacier", "blush", "glossy"}
+THEMES = {"system", "light", "dark", "sepia", "aubergine"}
+LEGACY_THEMES = {"glacier": "light", "blush": "sepia", "midnight": "dark", "glossy": "aubergine"}
 PROGRAM_DIRECTORIES = dict(ml=ML_DIR, dl=DL_DIR, mit=MIT_DIR, fast=FAST_DIR)
 OFFLINE_TARGETS = {
     "ml": ((42, 63, 46), 68),
@@ -570,11 +571,13 @@ class Library:
                               if key in self.legacy_visit_weeks), None)
         visited = {key.removeprefix("visited/") for key in entries if key.startswith("visited/")}
         visited.update(self.legacy_visit_keys[key] for (key,) in legacy_visits if key in self.legacy_visit_keys)
+        theme = entries.get("theme", "system")
+        theme = LEGACY_THEMES.get(theme, theme)
         return {
             "week": last_week if last_week in self.weeks else None,
             "item": item,
             "scroll": scroll,
-            "theme": entries.get("theme", "system"),
+            "theme": theme if theme in THEMES else "system",
             "sidebarWidth": int(entries["sidebar"]) if "sidebar" in entries else None,
             "videos": {key: int(value) for key, value in entries.items()
                        if key in self.video_keys and value.isdecimal()},
@@ -595,6 +598,7 @@ class Library:
             if not self.study_position(value)[0]:
                 raise KeyError(value)
         elif key == "theme":
+            value = LEGACY_THEMES.get(value, value)
             if value not in THEMES:
                 raise KeyError(value)
         elif key == "sidebar":

@@ -501,12 +501,27 @@ class HTTPTests(unittest.TestCase):
     def test_theme_saves_and_is_visible_on_later_requests(self):
         self.assertEqual(self.request("theme/dark", "POST")[0], 403)
         origin = {"Origin": self.origin}
-        for theme in ("system", "light", "dark", "sepia", "midnight", "aubergine", "glacier", "blush", "glossy"):
+        for theme in ("system", "light", "dark", "sepia", "aubergine"):
             with self.subTest(theme=theme):
                 self.assertEqual(self.request(f"theme/{theme}", "POST", origin)[0], 200)
                 self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], theme)
         self.assertEqual(self.request("theme/unknown", "POST", origin)[0], 404)
-        self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], "glossy")
+        self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], "aubergine")
+
+    def test_legacy_theme_preferences_map_to_their_replacements(self):
+        origin = {"Origin": self.origin}
+        for previous, replacement in (("glacier", "light"), ("blush", "sepia"),
+                                      ("midnight", "dark"), ("glossy", "aubergine")):
+            with self.subTest(previous=previous):
+                with guide.resume_store() as db:
+                    db.execute("INSERT OR REPLACE INTO guide_resume VALUES (?, 'theme', ?)",
+                               (str(self.root), previous))
+                self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], replacement)
+                self.assertEqual(self.request(f"theme/{previous}", "POST", origin)[0], 200)
+                with guide.resume_store() as db:
+                    stored = db.execute("SELECT value FROM guide_resume WHERE guide_root = ? AND key = 'theme'",
+                                        (str(self.root),)).fetchone()
+                self.assertEqual(stored, (replacement,))
 
     def test_exercise_index_can_be_deferred_without_changing_registered_ids(self):
         exercise = self.root / guide.MIT_DIR / "exercise"

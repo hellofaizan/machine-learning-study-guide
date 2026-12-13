@@ -1,41 +1,57 @@
-# Gradient Desk
+<p align="center">
+  <img src="assets/guide-icon.svg" alt="" width="78" height="78">
+</p>
 
-Follow a structured learning path, keep your place in lectures, and track what you’ve finished. **You can start without course files or a Coursera account.**
+<h1 align="center">MLP · Machine Learning Path</h1>
 
-| Lessons | Video player |
-| --- | --- |
-| ![Course sidebar and weekly lesson plan](docs/screenshots/course-map.png) | ![An MIT lecture in the built-in video player](docs/screenshots/video-player.png) |
-| **Progress dashboard** | **Jupyter Notebook** |
-| ![Today and total activity with a daily completion chart](docs/screenshots/progress-dark.png) | ![A course lab opened in Jupyter Notebook](docs/screenshots/jupyter-notebook.png) |
+<p align="center">
+  Pick up where you left off. Study ML with a course map, a lecture player, Jupyter labs, and progress that lives on your computer.
+</p>
 
-Screenshots use sample progress.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#whats-inside">What’s inside</a> ·
+  <a href="docs/downloads.md">Offline setup</a>
+</p>
 
-## Start in your terminal
+![MLP in Blueprint, showing the course sidebar, weekly lessons, labs, and completion checkboxes](docs/screenshots/course-map.png)
 
-On Linux with Git and Python 3.11 or newer, run:
+## Quick start
+
+On Linux with Git and Python 3.11 or newer:
 
 ```sh
-git clone https://github.com/sickboydroid/machine-learning-study-guide.git
-cd machine-learning-study-guide
+git clone https://github.com/sickboydroid/mlp-study.git
+cd mlp-study
 python3 ml_learning_path.py
 ```
 
-The guide opens in your browser. You can also open the address printed in the terminal. Browse the lesson plan and watch Machine Learning, MIT, and fast.ai lectures online right away. Press **Ctrl+C** in the terminal to stop the guide. Run `python3 ml_learning_path.py` again to reopen it.
+MLP opens in your browser. You can explore the course maps and follow available online lectures right away. Press **Ctrl+C** in the terminal to stop it.
 
-## Optional offline courses and Jupyter
+## What’s inside
 
-If the guide is open, stop it with **Ctrl+C**. Then run this from the same folder:
+- **Four course libraries.** Machine Learning Specialization, Deep Learning Specialization, MIT 6.S191, and both fast.ai courses.
+- **One place to come back to.** MLP remembers your lesson and local video position. Search across courses and filter by activity type or completion.
+- **Practice as you go.** Play downloaded lectures, open local notebooks in Jupyter, and check off lectures, labs, and quizzes.
+- **See your study history.** The progress view shows daily activity, totals, and course completion. Progress is saved locally.
+- **Four looks.** Blueprint and Paperback for light mode. Terminal and Ultraviolet for dark mode. System follows your device.
+
+| Offline lecture player | Progress in Ultraviolet |
+| --- | --- |
+| ![MIT 6.S191 lecture in MLP’s built-in video player](docs/screenshots/video-player.png) | ![Study dashboard with daily completion counts and course totals](docs/screenshots/progress-dark.png) |
+| **Jupyter Notebook** | **Light and dark themes** |
+| ![An MIT lab opened from MLP in Jupyter Notebook](docs/screenshots/jupyter-notebook.png) | ![Appearance menu with System, two light themes, and two dark themes](docs/screenshots/appearance.png) |
+
+Screenshots use sample progress. [See course search](docs/screenshots/search.png).
+
+## Offline courses and Jupyter
+
+Stop MLP with **Ctrl+C**, then run:
 
 ```sh
 python3 setup_study_guide.py && python3 ml_learning_path.py
 ```
 
-Setup downloads the Machine Learning and Deep Learning specializations, MIT 6.S191, and both fast.ai courses. It sets up Jupyter so **Open** on a local notebook works in your browser. Allow about 30 GB of disk space. The download uses `curl`, `aria2c`, `yt-dlp`, FFmpeg, and Node.js 22+ or Deno.
+Full setup downloads course files and prepares the local Jupyter environment. Allow about 30 GB of disk space for the complete library. Run setup again to resume an interrupted download. The [download guide](docs/downloads.md) covers dependencies, selecting courses, skipping videos, and importing material you already have.
 
-Run setup again to resume an interrupted download. See [download options](docs/downloads.md) to pick courses, skip videos, check coverage, or import files you already have.
-
-## Study tools
-
-Drag the divider to resize the course sidebar. With the divider focused, use the left and right arrow keys. The toolbar shows completions for today and across all days. If you accidentally uncheck a completed item, check it again within 10 minutes to keep its original completion date.
-
-[Theme chooser](docs/screenshots/appearance.png) · [Developer notes](docs/maintenance.md)
+[Report an issue](https://github.com/sickboydroid/mlp-study/issues) · [Developer notes](docs/maintenance.md)
