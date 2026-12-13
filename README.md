@@ -59,12 +59,14 @@ MLP opens in your browser. Keep the terminal open while studying and press **Ctr
 
 Choose **Eclipse** under **Live 3D** for a black hole behind the whole study desk. The expand button next to Search hides the interface. Press Escape or **Back to study** to return. Ambient sound is optional and pauses during lectures.
 
-Stars and companion black holes approach automatically, with 10–27 seconds of quiet between encounters. In scene view, use **Start event** to choose a blue giant, red giant, white dwarf or black hole merger. Starting an event resumes animation. The trajectories and sounds are cinematic interpretations.
+Major encounters are separated by 2½–5 minutes of animation. Silent shuttle wreckage and fragments drift by in between. In scene view, **Start event** lets you summon the giant void jellyfish, shuttle wreckage, a blue giant, a red giant, a white dwarf or a black hole merger. Starting an event resumes animation. The trajectories and sounds are cinematic interpretations.
 
 ![Eclipse showing a glowing accretion disk behind the lesson list](docs/screenshots/eclipse.png)
 
-| Tidal disruption | Black hole merger |
+| Void jellyfish | Shuttle wreckage |
 | --- | --- |
+| ![A colossal luminous jellyfish crossing the disk](docs/screenshots/leviathan.jpg) | ![A tumbling engine with a broken solar wing](docs/screenshots/wreck.jpg) |
+| **Tidal disruption** | **Black hole merger** |
 | ![A star stretching into a stream of plasma](docs/screenshots/disruption.jpg) | ![Two black holes spiraling together](docs/screenshots/merger.jpg) |
 | **Offline lecture player** | **Progress in Ultraviolet** |
 | ![MIT 6.S191 lecture in MLP’s built-in video player](docs/screenshots/video-player.png) | ![Study dashboard with daily completion counts and course totals](docs/screenshots/progress-dark.png) |

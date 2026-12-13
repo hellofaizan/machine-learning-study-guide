@@ -3,6 +3,8 @@
 // A shared timeline drives both renderers and the soundscape. Distances are
 // in shadow radii. These are cinematic trajectories, not a relativity solver.
 const encounters = {
+  leviathan: {seconds:38},
+  wreck: {seconds:21},
   blue:   {color:[.16,.57,1], size:.23, seconds:13, pitch:168},
   red:    {color:[1,.12,.035], size:.36, seconds:16, pitch:92},
   white:  {color:[.68,.81,1], size:.115, seconds:10, pitch:260},
@@ -16,6 +18,9 @@ function encounterAt(kind, age, direction, offset) {
     const f = Math.min(1,Math.max(0,(u-a)/(b-a)));
     return f*f*(3-2*f);
   };
+  if (kind === 'leviathan' || kind === 'wreck') {
+    return {visitor:kind, phase:u, direction};
+  }
   const binary = kind === 'binary';
   const approach = Math.min(1,u/.76);
   const winding = kind === 'red' ? 3.1 : kind === 'white' ? 6.8 : 4.5;
@@ -35,8 +40,11 @@ function encounterAt(kind, age, direction, offset) {
 }
 
 function encounterSequence() {
-  let start = 3, kind = 'blue', direction = 1, offset = 2.1;
-  const queue = ['binary','red','white'];
+  // Large encounters and quiet foreground passes have separate clocks.
+  const quiet = () => 150+Math.random()*150;
+  let major = quiet(), drift = 12+Math.random()*18;
+  let start, kind, last, direction, offset;
+  const queue = [];
   function trigger(name, now) {
     start = now;
     kind = name;
@@ -44,20 +52,26 @@ function encounterSequence() {
     offset = Math.PI - direction*(.7+Math.random()*.75);
   }
   return {trigger, sample(now) {
-    if (now < start) return null;
-    if (now-start >= encounters[kind].seconds) {
+    if (kind && now-start >= encounters[kind].seconds) {
+      if (kind !== 'wreck') {
+        major = now+quiet();
+        last = kind;
+      }
+      drift = now+65+Math.random()*55;
+      kind = null;
+    }
+    if (!kind && now >= major) {
       if (!queue.length) {
-        const remaining = Object.keys(encounters);
+        const remaining = Object.keys(encounters).filter(key => key !== 'wreck');
         while (remaining.length) {
-          const index = Math.floor(Math.random()*remaining.length);
-          queue.push(remaining.splice(index,1)[0]);
+          queue.push(remaining.splice(Math.floor(Math.random()*remaining.length),1)[0]);
         }
       }
-      if (queue[0] === kind && queue.length>1) queue.reverse();
-      trigger(queue.shift(),now+10+Math.random()*17);
-      return null;
+      if (queue[0] === last && queue.length>1) queue.reverse();
+      trigger(queue.shift(),now);
     }
-    return encounterAt(kind,now-start,direction,offset);
+    if (!kind && now >= drift && major-now > encounters.wreck.seconds+15) trigger('wreck',now);
+    return kind ? encounterAt(kind,now-start,direction,offset) : null;
   }};
 }
 
@@ -147,7 +161,7 @@ function createAmbience(control, player) {
     echo.gain.value = .51;
     delay.connect(echo).connect(delay);
     echo.connect(abyss);
-    nextCall = context.currentTime + 1.2;
+    nextCall = context.currentTime + 65 + Math.random()*55;
     function schedule() {
       if (context.state !== 'running' || document.documentElement.dataset.theme !== 'eclipse') return;
       const now = context.currentTime;
@@ -166,13 +180,13 @@ function createAmbience(control, player) {
         voice.frequency.exponentialRampToValueAtTime(root*harmonic,start+2.2);
         voice.frequency.exponentialRampToValueAtTime(root*harmonic*.75,start+6);
         envelope.gain.setValueAtTime(.00001,start);
-        envelope.gain.exponentialRampToValueAtTime(.083/harmonic,start+1.9);
+        envelope.gain.exponentialRampToValueAtTime(.052/harmonic,start+1.9);
         envelope.gain.exponentialRampToValueAtTime(.00001,start+6);
         voice.connect(envelope).connect(pan);
         voice.start(start);
         voice.stop(start+6.1);
       }
-      nextCall = start+7+Math.random()*8;
+      nextCall = start+95+Math.random()*105;
     }
     timer = setInterval(schedule,400);
   }
@@ -233,11 +247,12 @@ function createEclipse(motion, reducedMotion, audio) {
   function draw() {
     x += (dx-x)*.06;
     y += (dy-y)*.06;
-    const event = sequence.sample(time);
+    const encounter = sequence.sample(time);
+    const event = encounter?.visitor ? null : encounter;
     const size = radius*(1+.018*Math.sin(time*.52))*(event?.zoom ?? 1);
     const px = cx+radius*x*.105 - (event ? size*event.pull*event.x : 0);
     const py = cy+radius*y*.075 + (event ? size*event.pull*event.y : 0);
-    renderer.draw(time,px,py,size,x,y,event);
+    renderer.draw(time,px,py,size,x,y,encounter);
     audio?.encounter?.(motion.checked ? event : null);
   }
   function tick(now) {
@@ -289,7 +304,9 @@ function createEclipse(motion, reducedMotion, audio) {
   });
   picker?.addEventListener('change', () => {
     if (!picker.value) return;
-    sequence.trigger(picker.value,time);
+    // Skip the off-screen approach when the viewer explicitly summons a flyby.
+    const lead = picker.value === 'leviathan' ? 10 : picker.value === 'wreck' ? 3 : 0;
+    sequence.trigger(picker.value,time-lead);
     picker.selectedIndex = 0;
     if (!motion.checked) motion.click();
     refresh();
@@ -344,6 +361,64 @@ function createEclipse(motion, reducedMotion, audio) {
   }};
 }
 
+// Lower-cost silhouettes for the Canvas renderer on machines without WebGL.
+function drawVisitor(ctx,t,event) {
+  const {phase,direction,visitor} = event;
+  const jelly = visitor === 'leviathan';
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  const size = Math.min(w*.43,h*.44)*(.42+.58*Math.sin(phase*Math.PI));
+  const pass = 2*phase-1;
+  ctx.save();
+  ctx.translate(w/2+direction*pass*(w/2+size*(jelly ? 4 : 2)),h*.48);
+  ctx.scale(direction*size,size);
+  if (jelly) {
+    ctx.rotate(.78);
+    for (let i=0; i<58; i++) {
+      const base = .88*Math.cos(i*2.4);
+      ctx.beginPath();
+      for (let j=0; j<60; j++) {
+        const v = j/59*(2.45+.85*Math.sin(i*5.2));
+        ctx.lineTo(base+.11*Math.sin(4*v-t+i)-.11*v*v,v);
+      }
+      ctx.strokeStyle = i%3 ? '#84eaffaa' : '#a067ff8a';
+      ctx.lineWidth = i%6 ? .006 : .041;
+      ctx.stroke();
+    }
+    const body = ctx.createRadialGradient(0,-.3,.1,0,-.3,1.13);
+    body.addColorStop(0,'#412b80ed');
+    body.addColorStop(.75,'#20326bea');
+    body.addColorStop(1,'#6efbff');
+    ctx.beginPath();
+    ctx.ellipse(0,0,1+.06*Math.sin(t*1.48),.9,0,Math.PI,2*Math.PI);
+    for(let i=0;i<=80;i++) ctx.lineTo((1-i/40)*(1+.06*Math.sin(t*1.48)),.075*Math.sin(i*.63));
+    ctx.fillStyle = body;
+    ctx.fill();
+    ctx.lineWidth=.015;
+    ctx.strokeStyle='#69eafe';
+    ctx.stroke();
+  } else {
+    ctx.rotate(t*.33);
+    ctx.fillStyle='#161b32';
+    ctx.fillRect(.1,-.04,1.15,.07);
+    for(let i=0;i<5;i++) for(let j=0;j<3;j++) {
+      ctx.fillStyle='#566083';
+      ctx.fillRect(.42+i*.17,j*.2-.3,.17,.2);
+      ctx.fillStyle='#161b32';
+      ctx.fillRect(.43+i*.17,j*.2-.29,.15,.18);
+    }
+    const foil=ctx.createLinearGradient(-.3,0,.3,0);
+    foil.addColorStop(0,'#222b45');
+    foil.addColorStop(.7,'#8b8991');
+    foil.addColorStop(1,'#ff9847');
+    ctx.fillStyle=foil;
+    ctx.fillRect(-.3,-.55,.6,.99);
+    ctx.fillStyle='#0d1019';
+    for(const y of [-.51,-.42,.19,.33]) ctx.fillRect(-.31,y,.62,.06);
+    for(let i=0;i<9;i++) ctx.fillRect(-.1-i*.018,.43+i*.042,.2+i*.036,.035);
+  }
+  ctx.restore();
+}
+
 function eclipseFallback(canvas) {
   const ctx = canvas.getContext('2d');
   const stars = Array.from({length:1200}, () => [Math.random(),Math.random(),Math.random()]);
@@ -385,6 +460,7 @@ function eclipseFallback(canvas) {
     }
     ctx.restore();
     if (!event) return;
+    if (event.visitor) return drawVisitor(ctx,t,event);
     const {color,fade,binary,angle,stretch,direction,burst,shock} = event;
     ctx.save();
     ctx.translate(x,y);

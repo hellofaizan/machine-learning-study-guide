@@ -14,6 +14,7 @@
 | `assets/guide.js` | Navigation, filters, progress view, player, and study position |
 | `assets/completion-chart.js` | Date ranges, monthly aggregation, and the completion chart |
 | `assets/sky.js` | Eclipse event timeline, Canvas fallback, and synthesized sound |
+| `assets/drifters.js` | Perspective pass for orbital rubble, wreckage and the void jellyfish |
 | `assets/eclipse.js` | Three.js scene, lensing shader and particle system |
 | `assets/guide.css` | Layout, typography, course meters, and responsive styles |
 | `download_courses.py` | Pinned public downloads, resumable cache, validated archive import, and offline coverage |

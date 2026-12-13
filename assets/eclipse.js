@@ -1,6 +1,8 @@
 // Three.js r180, vendored for offline use. Units on the image plane are shadow radii.
 import * as THREE from './three/three.module.min.js';
 
+import {createForeground} from './drifters.js';
+
 const fragmentShader = `
 uniform float t;
 uniform vec2 resolution;
@@ -43,7 +45,13 @@ vec3 plasma(float d, float angle, float side) {
   float threads = noise(vec2(d*105.+2.*turbulence, swirl.x + t*.13));
   float density = (.24 + 1.6*bands*bands + .8*threads)*turbulence*turbulence*3.9;
   float falloff = smoothstep(1.53,1.95,d)*exp(-.56*max(0.,d-2.));
-  float heat = density*falloff*(1.08-.39*side);
+  // Rotating fissures and a hotter inner rim ride the Keplerian flow.
+  float shear = phase*2. + 11.*d + 2.5*turbulence;
+  float fissure = pow(.5+.5*cos(shear),9.);
+  float embers = pow(.5+.5*cos(phase*7.+threads*2.8+d*12.),5.);
+  float heat = density*falloff*(1.08-.39*side)*(.57+.83*bands+.52*embers);
+  heat *= 1.-.75*fissure;
+  heat += exp(-abs(d-1.65)*30.)*(1.1+sin(phase*5.));
   return vec3(1.45,.39,.092)*heat + vec3(.23,.46,.41)*heat*heat*.35;
 }
 // A star loses its outer layers first. Unwrap the orbital angle into a curved
@@ -147,6 +155,13 @@ void main() {
   float horizon = smoothstep(.975,1.,r);
   col *= horizon;
   float inclination = .145 + .021*sin(.32*t);
+  // A torn, filamentary corona drifts just outside the photon ring.
+  if (r>.98 && r<1.52) {
+    vec2 spin = mat2(cos(.23*t),sin(.23*t),-sin(.23*t),cos(.23*t))*dir;
+    float knots = clouds(spin*4.3+vec2(t*.12,r*6.));
+    float tendril = abs(r-1.016-.14*pow(knots,2.));
+    col += vec3(2.,.33,.045)*pow(knots,3.)*exp(-tendril*38.);
+  }
   // Far side bends over the shadow. A thinner secondary image wraps underneath.
   float h = max(0.,radius)*abs(dir.y)/(p.y>0. ? inclination : .059);
   float farD = length(vec2(p.x,h));
@@ -248,6 +263,7 @@ function debris(uniforms) {
 
 export function eclipse(canvas) {
   const renderer = new THREE.WebGLRenderer({canvas, alpha:false, powerPreference:'low-power'});
+  const foreground = createForeground();
   const scene = new THREE.Scene(), camera = new THREE.Camera();
   const bytes = new Uint8Array(256*256);
   for (let i=0; i<bytes.length; i++) bytes[i] = Math.random()*256;
@@ -279,7 +295,7 @@ export function eclipse(canvas) {
       uniforms.t.value = time;
       uniforms.pan.value.set(panX,panY);
       uniforms.hole.value.set(x*ratio,(h-y)*ratio,radius*ratio);
-      if (event) {
+      if (event && !event.visitor) {
         uniforms.body.value.set(event.x,event.y,event.size,event.fade);
         uniforms.effect.value.set(event.stretch,event.shock,event.burst,Number(event.binary));
         uniforms.tint.value.set(...event.color,event.direction);
@@ -288,6 +304,7 @@ export function eclipse(canvas) {
         uniforms.effect.value.set(0,0,0,0);
       }
       renderer.render(scene,camera);
+      foreground.draw(renderer,time,w/h,panX,panY,event);
     },
     reduce() { scale = Math.max(.5,scale*.83); },
     dispose() {
@@ -295,6 +312,7 @@ export function eclipse(canvas) {
         mesh.material.dispose();
         mesh.geometry.dispose();
       }
+      foreground.dispose();
       grain.dispose();
       uniforms.stars.value.dispose();
       renderer.dispose();
