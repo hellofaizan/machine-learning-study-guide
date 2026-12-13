@@ -79,12 +79,12 @@ ML_OPTIONAL_LABS = {
 }
 ML_LAB_ARCHIVE = "https://github.com/mohadeseh-ghafoori/Coursera-Machine-Learning-Specialization"
 ASSETS = {
-    "assets/guide.css", "assets/guide.js", "assets/completion-chart.js", "assets/fonts/adwaita-sans.woff2", "assets/guide-icon.svg",
+    "assets/ridge.webp", "assets/guide.css", "assets/guide.js", "assets/completion-chart.js", "assets/fonts/adwaita-sans.woff2", "assets/guide-icon.svg",
     "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
     "assets/plyr/plyr.svg", "assets/plyr/blank.mp4",
     "assets/markdown/renderer.js", "assets/markdown-viewer.js",
 }
-ASSET_MIME = {".css": "text/css", ".js": "text/javascript", ".mp4": "video/mp4",
+ASSET_MIME = {".webp": "image/webp", ".css": "text/css", ".js": "text/javascript", ".mp4": "video/mp4",
               ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
        "connect-src 'self'; media-src 'self'; img-src 'self' data: https:; base-uri 'none'; frame-ancestors 'none'")

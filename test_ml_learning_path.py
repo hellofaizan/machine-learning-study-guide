@@ -246,6 +246,7 @@ class HTTPTests(unittest.TestCase):
                             ("assets/plyr/plyr.svg", "image/svg+xml"),
                             ("assets/completion-chart.js", "javascript"),
                             ("assets/fonts/adwaita-sans.woff2", "font/woff2"),
+                            ("assets/ridge.webp", "image/webp"),
                             ("assets/guide-icon.svg", "image/svg+xml")):
             with self.subTest(asset=asset):
                 status, headers, content = self.request(asset)

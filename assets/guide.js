@@ -827,6 +827,7 @@ function studyRow(item, week) {
   }
   const title = el('span');
   const [icon, kind] = kinds[item.kind] || ['', item.kind];
+  row.dataset.kind = item.kind;
   const badge = el('span', undefined, 'kind');
   const symbol = el('b', icon);
   symbol.setAttribute('aria-hidden', 'true');
@@ -903,13 +904,21 @@ function updateWeekProgress() {
   const count = trackCount(steps);
   tools.querySelector('progress').value = count;
   tools.querySelector('.week-tally').textContent = count + ' of ' + steps.length + ' complete';
-  const jump = tools.querySelector('a');
+  const jump = tools.querySelector('.continue');
+  const rail = tools.querySelector('.rail');
+  steps.forEach(({item}, index) => {
+    const mark = rail.children[index];
+    mark.classList.toggle('done', completed.has(item.id));
+    mark.classList.toggle('next', next?.item === item);
+  });
+  jump.title = next?.item.title || '';
   jump.hidden = !next;
   if (next) jump.href = lessonPath(next);
   const toggle = tools.querySelector('button');
-  toggle.setAttribute('aria-pressed', String(hideCompleted));
+  toggle.textContent = hideCompleted ? 'Show completed' : 'Hide completed';
   const list = byId('week-lessons');
-  for (const group of list.children) {
+  const picker = tools.querySelector('select');
+  for (const [index, group] of Array.from(list.children).entries()) {
     let visible = false;
     for (const row of group.querySelectorAll('.row')) {
       const id = row.id.slice(5);
@@ -919,6 +928,7 @@ function updateWeekProgress() {
       visible ||= !row.hidden;
     }
     group.hidden = !visible;
+    if (picker) picker.options[index + 1].disabled = !visible;
   }
   byId('week-all-done').hidden = !(hideCompleted && [...list.children].every(group => group.hidden));
 }
@@ -931,7 +941,9 @@ function renderWeek(week, focusItem) {
   const links = (week.links || []).map(link => link.action === 'browse' ? {...link, action:'open'} : link);
   if (!links.length) links.push(...section.links);
   if (section.source) links.push({label:'Official course ↗', action:'external', url:section.source});
-  content.append(heading(section.title + period + tier, info.title, '', links));
+  const cover = heading(section.title + period + tier, info.title, '', links);
+  cover.classList.add('cover');
+  content.append(cover);
   const list = el('div');
   list.id = 'week-lessons';
   if (canSave && week.steps.length) {
@@ -941,14 +953,21 @@ function renderWeek(week, focusItem) {
     const tally = el('span', undefined, 'week-tally');
     tally.setAttribute('role', 'status');
     const meter = el('div', undefined, 'week-meter');
-    meter.append(tally, progressMeter('Week progress', week.steps));
+    const rail = el('div', undefined, 'rail');
+    rail.setAttribute('aria-hidden', 'true');
+    for (const step of week.steps) rail.append(el('span'));
+    const progress = progressMeter('Week progress', week.steps);
+    progress.classList.add('sr-only');
+    meter.append(tally, progress, rail);
     const toggle = button('Hide completed', () => {
       hideCompleted = !hideCompleted;
       delete tools.dataset.showItem;
       updateWeekProgress();
     });
     toggle.setAttribute('aria-controls', list.id);
-    tools.append(meter, toggle, anchor('Next unfinished ↓', '#' + week.id));
+    const jump = anchor('Continue ↓', '#' + week.id);
+    jump.className = 'continue';
+    tools.append(meter, toggle, jump);
     content.append(tools);
   }
   content.append(list);
@@ -958,10 +977,31 @@ function renderWeek(week, focusItem) {
     const group = item.group || 'Study material';
     if (group !== previousGroup) {
       currentGroup = topic(group);
+      currentGroup.firstElementChild.dataset.number = String(list.childElementCount + 1).padStart(2, '0');
       previousGroup = group;
       list.append(currentGroup);
     }
     currentGroup.append(studyRow(item, week));
+  }
+  // Keep the section shortcuts in the same order as the visible lesson groups.
+  const tools = byId('week-progress');
+  if (tools && list.children.length > 1) {
+    const picker = el('select', undefined, 'topic-picker');
+    picker.setAttribute('aria-label', 'Jump to topic');
+    picker.append(new Option('Jump to topic', ''));
+    Array.from(list.children).forEach((group, index) => {
+      const heading = group.querySelector('h3');
+      picker.append(new Option(heading.dataset.number + ' · ' + heading.textContent, index));
+    });
+    picker.addEventListener('change', () => {
+      if (!picker.value) return;
+      const group = list.children[Number(picker.value)];
+      picker.selectedIndex = 0;
+      group.tabIndex = -1;
+      group.focus({preventScroll:true});
+      group.scrollIntoView({block:'start'});
+    });
+    tools.querySelector('button').before(picker);
   }
   const allDone = el('p', 'You’ve completed every item in this lesson list.', 'file-source');
   allDone.id = 'week-all-done';
@@ -1051,7 +1091,9 @@ async function renderExercises(id, generation) {
 }
 
 async function renderProgress(generation) {
-  content.append(heading('', 'Progress'));
+  const cover = heading('Study history', 'Progress');
+  cover.classList.add('cover');
+  content.append(cover);
 
   const overview = topic('Overall progress');
   const summary = el('div', undefined, 'progress-summary');
@@ -1060,7 +1102,7 @@ async function renderProgress(generation) {
     const done = completed.size;
     const percent = done === total ? 100 : Math.floor(100 * done / total);
     const label = el('div', undefined, 'progress-summary-label');
-    label.append(el('strong', percent.toLocaleString() + '%'),
+    label.append(el('strong', done && !percent ? '<1%' : percent.toLocaleString() + '%'),
       el('span', done.toLocaleString() + ' of ' + total.toLocaleString() + ' items complete'));
     const meter = el('progress', undefined, 'course-completion');
     meter.max = total;

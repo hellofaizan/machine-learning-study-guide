@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <title>MLP · Machine Learning Path</title>
   <defs>
-    <linearGradient id="tile" x2="100%" y2="100%">
-      <stop stop-color="#192352"/>
-      <stop offset="1" stop-color="#080e24"/>
+    <linearGradient id="forest" x2="0" y2="1">
+      <stop stop-color="#17675c"/>
+      <stop offset="1" stop-color="#0b3934"/>
     </linearGradient>
   </defs>
-  <rect x="3" y="3" width="90" height="90" rx="22" fill="url(#tile)" stroke="#6975b6" stroke-width="2"/>
-  <path d="M25 66V40l15 13 15-16 12 11 12-17" fill="none" stroke="#e8ebff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="m69 31 10-1 .5 10" fill="none" stroke="#c1fa78" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="25" cy="66" r="5.9" fill="#c1fa78"/>
-  <path d="M40 70h31" fill="none" stroke="#7986cc" stroke-width="4" stroke-linecap="round"/>
+  <rect width="48" height="48" rx="13" fill="url(#forest)"/>
+  <circle cx="32" cy="14" r="6" fill="#ff9158"/>
+  <path d="M5 36 19 11l6 11-8 14zm16 0 9-15 12 15z" fill="#fbf5de"/>
+  <path d="m5 36 14-25-3 16zm16 0 9-15-1 10z" fill="#aed7c5"/>
 </svg>

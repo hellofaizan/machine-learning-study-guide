@@ -44,7 +44,7 @@ python3 ml_learning_path.py
 
 MLP opens in your browser. Keep the terminal open while studying and press **Ctrl+C** to stop it. To browse first, run just the second command. If you already have course files, use `--skip-public` on setup to install Jupyter without downloading them again. See the [download guide](docs/downloads.md) to choose courses, skip videos, or use an existing archive.
 
-![MLP in Blueprint, showing the course sidebar, weekly lessons, labs, and completion checkboxes](docs/screenshots/course-map.png)
+![MLP in Alpine, showing the course sidebar, weekly lessons, labs, and completion checkboxes](docs/screenshots/course-map.png)
 
 ## What’s inside
 
@@ -52,7 +52,7 @@ MLP opens in your browser. Keep the terminal open while studying and press **Ctr
 - **One place to come back to.** MLP remembers your lesson and local video position. Search across courses and filter by activity type or completion.
 - **Practice as you go.** Play downloaded lectures, open local notebooks in Jupyter, and check off lectures, labs, and quizzes.
 - **See your study history.** The progress view shows daily activity, totals, and course completion. Progress is saved locally.
-- **Four looks.** Blueprint and Paperback for light mode. Terminal and Ultraviolet for dark mode. System follows your device.
+- **Four looks.** Alpine and Paperback for light mode. Terminal and Ultraviolet for dark mode. System follows your device.
 
 | Offline lecture player | Progress in Ultraviolet |
 | --- | --- |
