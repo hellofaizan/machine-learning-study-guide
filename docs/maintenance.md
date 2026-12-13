@@ -5,6 +5,7 @@
 | File | Responsibility |
 | --- | --- |
 | `ml_learning_path.py` | Course catalog, registered file index, loopback HTTP routes, and server lifecycle |
+| `guide_platform.py` | Cross-platform file locks, paths, and virtual environment executables |
 | `guide_support.py` | Original course identifiers, shared database schema, and Linux desktop dispatch |
 | `guide_progress.py` | Dated completion history and the current streak |
 | `guide_notebooks.py` | Loopback Jupyter Notebook startup, file URLs, and shutdown |
@@ -22,7 +23,7 @@ The app serves allowlisted UI assets and registered course files. A registered M
 
 ## State and routes
 
-The combined guide and the original ML guide share `${XDG_STATE_HOME:-~/.local/state}/ml-course-map/progress.sqlite3`. Completion IDs in the original guide are derived from the week ID, item kind, and title. Changing those fields in the JSON changes what an existing checkmark maps to. The guide stores visited files and video positions separately, using identifiers derived from paths relative to each program. Moving the library to another absolute root changes the database namespace.
+The combined guide and the original ML guide share `${XDG_STATE_HOME:-~/.local/state}/ml-course-map/progress.sqlite3`. Completion IDs in the original guide are derived from the week ID, item kind, and title. Changing those fields in the JSON changes what an existing checkmark maps to. The guide stores visited files and video positions separately, using identifiers derived from paths relative to each program. On Windows, the default progress database is `%LOCALAPPDATA%/ml-course-map/progress.sqlite3`. Moving the library to another absolute root changes the database namespace.
 
 The browser gets the catalog and stored flags from `GET library`. On launch, an existing server is checked before building a new catalog. A cold launch builds the lesson tree first. The exercise tree indexes once, on the first exercise browse or file search. `GET exercises` lists roots, `GET exercises/index` lists searchable files, and `GET exercises/<id>` lists a folder. The source catalog registers IDs before the deferred index adds exercise files.
 

@@ -2,7 +2,6 @@
 """Open MLP (Machine Learning Path) in your browser."""
 import argparse
 from contextlib import closing, contextmanager, suppress
-import fcntl
 import hashlib
 from http.client import HTTPConnection, HTTPException
 import json
@@ -11,7 +10,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shlex
 import shutil
 import sqlite3
 import sys
@@ -23,6 +21,7 @@ from urllib.request import urlopen
 import webbrowser
 
 from guide_notebooks import NotebookServer, is_notebook
+from guide_platform import WINDOWS, display_path, library_path, lock_file, state_home, terminal_path
 from guide_progress import completion_history
 import guide_support as legacy
 
@@ -85,6 +84,8 @@ ASSETS = {
     "assets/plyr/plyr.svg", "assets/plyr/blank.mp4",
     "assets/markdown/renderer.js", "assets/markdown-viewer.js",
 }
+ASSET_MIME = {".css": "text/css", ".js": "text/javascript", ".mp4": "video/mp4",
+              ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
        "connect-src 'self'; media-src 'self'; img-src 'self' data: https:; base-uri 'none'; frame-ancestors 'none'")
 VIDEO_SUFFIX = {".mp4", ".m4v"}
@@ -188,7 +189,7 @@ class Library:
                         if not link or (not entries_are_folders and not path.is_file()):
                             continue
                         entry = dict(file=link["file"], name=filename, folder=entries_are_folders,
-                                     relative=str(path.relative_to(base)), program=name)
+                                     relative=path.relative_to(base).as_posix(), program=name)
                         entries.append(entry)
                         if not entries_are_folders:
                             entry["visitKey"] = link["visitKey"]
@@ -253,6 +254,8 @@ class Library:
         if not source.is_file() or source.suffix.lower() not in MARKDOWN_SUFFIX:
             raise FileNotFoundError
         root = self.files[index][0].resolve()
+        if WINDOWS and relative and (":" in relative or "\\" in relative):
+            raise FileNotFoundError
         requested = source if relative is None else root / relative
         parts = requested.relative_to(root).parts
         if any(part.startswith(".") for part in parts):
@@ -268,7 +271,7 @@ class Library:
             self.weeks.add(week)
             for item in u["items"]:
                 if item["id"]:
-                    progress_key = str(root), item["id"]
+                    progress_key = display_path(root), item["id"]
                     self.keys[f"{key}-{item['id']}"] = progress_key
                     item["id"] = f"{key}-{item['id']}"
                     self.step_weeks[item["id"]] = week
@@ -562,9 +565,9 @@ class Library:
 
     def resume_state(self):
         with resume_store() as db:
-            entries = dict(db.execute("SELECT key, value FROM guide_resume WHERE guide_root = ?", (str(self.root),)))
+            entries = dict(db.execute("SELECT key, value FROM guide_resume WHERE guide_root = ?", (display_path(self.root),)))
             legacy_visits = db.execute("SELECT item_id FROM recent_visits WHERE course_root = ? ORDER BY rowid DESC",
-                                      (str(self.root / ML_DIR),)).fetchall()
+                                      (display_path(self.root / ML_DIR),)).fetchall()
         last_week, item, scroll = self.study_position(entries.get("week", ""))
         if last_week not in self.weeks:
             last_week = next((self.legacy_visit_weeks[key] for (key,) in legacy_visits
@@ -612,7 +615,7 @@ class Library:
         with resume_store() as db:
             db.execute("""INSERT INTO guide_resume VALUES (?, ?, ?)
                 ON CONFLICT (guide_root, key) DO UPDATE SET value = excluded.value""",
-                       (str(self.root), key, value))
+                       (display_path(self.root), key, value))
 
     def set_completed(self, key, completed):
         root, item = self.keys[key]
@@ -640,6 +643,8 @@ def byte_range(header, length):
 
 
 def launch_file(path):
+    if WINDOWS:
+        return legacy.launch(path, (), "Windows")
     suffix = path.suffix.lower()
     if path.is_file() and suffix in MARKDOWN_SUFFIX and shutil.which("gio"):
         for app_id, desktop, name, _ in legacy.desktop_entries():
@@ -657,18 +662,14 @@ def launch_file(path):
 def launch_vlc(path):
     if not path.is_file() or path.suffix.lower() not in VIDEO_SUFFIX:
         raise ValueError("The selected file is not a course video.")
-    for command in legacy.available_commands(legacy.VLC_APPS):
+    for command in legacy.available_commands(legacy.vlc_commands()):
         return legacy.launch(path, command, "VLC")
     raise OSError("VLC is unavailable.")
 
 
-def state_home():
-    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-
-
 def runtime_files(root):
     directory = Path(os.environ.get("XDG_RUNTIME_DIR") or state_home()) / APP_ID
-    root_id = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
+    root_id = hashlib.sha256(display_path(root.resolve()).encode()).hexdigest()[:16]
     return directory / f"{root_id}.lock", directory / f"{root_id}.url"
 
 
@@ -676,7 +677,7 @@ def storage_locations(root):
     lock_file, _ = runtime_files(root)
     return {
         "progress": str(state_home() / "ml-course-map" / "progress.sqlite3"),
-        "courses": str(root),
+        "courses": display_path(root),
         "runtime": str(lock_file.parent),
     }
 
@@ -761,7 +762,7 @@ def handler_for(library, page, token, host, notebooks=None):
                     data = path.read_bytes()
                 except OSError:
                     return self.send_error(404)
-                return self.send_bytes(200, mimetypes.guess_type(path.name)[0] or "application/octet-stream", data)
+                return self.send_bytes(200, ASSET_MIME[path.suffix], data)
             if route == "library":
                 try:
                     completed = library.completed()
@@ -800,7 +801,7 @@ def handler_for(library, page, token, host, notebooks=None):
                 try:
                     path = library.path(int(match[2]))
                     if match[1] == "path":
-                        return self.send_json(200, {"path": str(path), "shell": shlex.quote(str(path))})
+                        return self.send_json(200, {"path": display_path(path), "shell": terminal_path(path)})
                     apps = [{"key": key, "name": name, "detail": detail}
                             for key, name, _, detail in legacy.app_choices(path)]
                     if is_notebook(path):
@@ -958,11 +959,11 @@ def local_address(url_file):
 
 
 def launch(root, page, no_browser=False):
-    lock_file, url_file = runtime_files(root)
-    lock_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with lock_file.open("a") as lock:
+    instance_lock, url_file = runtime_files(root)
+    instance_lock.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with instance_lock.open("a+b") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_file(lock)
         except BlockingIOError:
             for _ in range(10):
                 try:
@@ -986,13 +987,13 @@ def launch(root, page, no_browser=False):
 
 
 def stop(root):
-    lock_file, url_file = runtime_files(root)
-    if not lock_file.is_file():
+    instance_lock, url_file = runtime_files(root)
+    if not instance_lock.is_file():
         print("The guide server is already stopped.")
         return
-    with lock_file.open("a") as lock:
+    with instance_lock.open("a+b") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_file(lock)
         except BlockingIOError:
             try:
                 address = urlsplit(local_address(url_file))
@@ -1010,7 +1011,7 @@ def stop(root):
                 raise OSError(f"Could not stop the guide server. {error}") from error
             for _ in range(80):
                 try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    lock_file(lock)
                     break
                 except BlockingIOError:
                     sleep(0.1)
@@ -1028,7 +1029,7 @@ def main():
     parser.add_argument("--no-browser", action="store_true", help="Print the local address and serve without opening a browser")
     parser.add_argument("--stop", action="store_true", help="Shut down the running local guide server")
     args = parser.parse_args()
-    root = args.root.expanduser().resolve()
+    root = library_path(args.root)
     if args.stop:
         try:
             stop(root)

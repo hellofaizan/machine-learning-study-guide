@@ -1,0 +1,67 @@
+name: Check MLP
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m unittest -v
+
+  windows-setup:
+    name: Windows setup and notebook
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Set up the library and Python environment
+        run: python setup_study_guide.py --skip-public --root "$env:RUNNER_TEMP/MLP course library"
+      - name: Test the installed notebook packages
+        run: '& ".\.venv\Scripts\python.exe" -c "import notebook, Box2D, numpy, sklearn, tensorflow, torch; print(notebook.__version__, tensorflow.__version__, torch.__version__)"'
+      - name: Verify download tools and open a notebook
+        shell: pwsh
+        run: |
+          @'
+          from contextlib import closing
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          from urllib.request import urlopen
+
+          from download_courses import prepare_windows_tools
+          from guide_notebooks import NotebookServer
+          from guide_platform import library_path
+          from ml_learning_path import MIT_DIR, PROGRAM_DIRECTORIES
+
+          root = library_path(Path(os.environ["RUNNER_TEMP"]) / "MLP course library")
+          assert all((root / name / "exercise").is_dir() for name in PROGRAM_DIRECTORIES.values())
+          tools = prepare_windows_tools(root / ".course-downloads", PROGRAM_DIRECTORIES)
+          for name, option in (("aria2c", "--version"), ("ffmpeg", "-version"), ("ffprobe", "-version"),
+                               ("deno", "--version"), ("yt-dlp", "--version")):
+              subprocess.run([tools[name], option], check=True)
+
+          notebook = root / MIT_DIR / "exercise" / "Test Lab.ipynb"
+          notebook.write_text(json.dumps(dict(cells=[], metadata={}, nbformat=4, nbformat_minor=5)),
+                              encoding="utf-8")
+          with closing(NotebookServer(root)) as server:
+              with urlopen(server.url_for(notebook), timeout=20) as response:
+                  assert response.status == 200
+          '@ | python -

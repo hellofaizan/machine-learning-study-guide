@@ -1,15 +1,17 @@
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+import shutil
 import stat
 from tempfile import TemporaryDirectory
 import unittest
 import zipfile
 
 from download_courses import (
-    archives_in, course_parser, download, guide, import_archive, merge, sha256,
+    WINDOWS, archive_path, archives_in, course_parser, download, guide, import_archive, merge, sha256,
     unpack, video_jobs,
 )
+from guide_platform import library_path
 from guide_support import course_sources
 
 
@@ -61,7 +63,12 @@ class ImportTests(unittest.TestCase):
         stage.mkdir()
         (stage / "notes.txt").write_text("course")
         target = self.root / "target"
-        target.symlink_to(self.cache, target_is_directory=True)
+        try:
+            target.symlink_to(self.cache, target_is_directory=True)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Windows cannot create symlinks for this user")
+            raise
         with self.assertRaisesRegex(OSError, "symbolic link"):
             merge(stage, target)
         self.assertFalse((self.cache / "notes.txt").exists())
@@ -84,8 +91,37 @@ class ImportTests(unittest.TestCase):
             archives_in(self.root)
         self.assertEqual(archives_in(self.root, {"ml"}), {"dl": str(self.root / "dl.tar.gz")})
 
+    def test_windows_course_names_match_the_public_dataset_paths(self):
+        name = next(item[0] for item in course_sources()["dl_data_files"] if ":" in item[0])
+        self.assertIn(":", archive_path(name, windows=False).parts[0])
+        self.assertNotIn(":", archive_path(name, windows=True).parts[0])
+        self.assertEqual(archive_path(name, windows=False).parts[1:], archive_path(name, windows=True).parts[1:])
+        with self.assertRaises(ValueError):
+            archive_path("lab/notes.txt:extra", windows=True)
+
+    @unittest.skipUnless(WINDOWS, "Tests Windows extended-length paths")
+    def test_import_preserves_long_windows_course_paths(self):
+        name = "bundle/1. machine-learning/" + "/".join(["lesson-" + "a" * 90] * 3) + "/lesson.mp4"
+        self.write_zip([(name, b"video")])
+        root = library_path(self.root)
+        self.addCleanup(shutil.rmtree, root / guide.ML_DIR, ignore_errors=True)
+        import_archive("ml", str(self.archive), "", root, root / "cache")
+        target = root / guide.ML_DIR / name.removeprefix("bundle/")
+        self.assertGreater(len(str(target)), 260)
+        self.assertEqual(target.read_bytes(), b"video")
+
 
 class DownloadSourcesTests(unittest.TestCase):
+    def test_setup_with_no_course_downloads_creates_folder_layout(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        parser = course_parser()
+        args = parser.parse_args(["--root", str(root), "--skip-public"])
+        with redirect_stdout(StringIO()):
+            self.assertEqual(download(args, parser), 0)
+        self.assertTrue((root / guide.ML_DIR / "1. machine-learning").is_dir())
+        self.assertTrue((root / guide.DL_DIR / "1. Neural Networks and Deep Learning" / "lectures").is_dir())
+        self.assertTrue((root / guide.MIT_DIR / "slides").is_dir())
+        self.assertTrue((root / guide.FAST_DIR / "lectures" / "Part 2").is_dir())
     def test_sources_cover_every_catalog_video(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         jobs = dict(video_jobs(root, course_sources(), ("ml", "mit", "fast")))

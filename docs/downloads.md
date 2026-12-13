@@ -1,12 +1,17 @@
 # Download and restore course materials
 
-Run the downloader from the project folder on Linux if you only want the course files.
+Run setup from the project folder. It creates the library folders and installs Jupyter alongside MLP. Allow about 35 GB of free disk space for the full library and temporary downloads.
 
-```sh
-python3 -B download_courses.py
-```
+| Platform | Everything | Course files only |
+| --- | --- | --- |
+| Windows PowerShell | `py -3.12 setup_study_guide.py` | `py -3.12 download_courses.py` |
+| Linux | `python3 setup_study_guide.py` | `python3 download_courses.py` |
 
-Install `curl`, `aria2c` (package `aria2`), a recent `yt-dlp`, and FFmpeg first. Use a JavaScript runtime supported by yt-dlp, such as Node.js 22 or newer or Deno. Allow about 30 GB of free disk space for a fresh library and temporary downloads.
+Windows setup uses the built-in `curl.exe` and puts its own copies of aria2, FFmpeg, yt-dlp, and Deno in the library’s `.course-downloads/tools` folder. Keep the project in a short, writable path such as `C:\MLP` or a folder in your user directory. The Windows notebook environment uses CPU TensorFlow and PyTorch. A course lab that explicitly requires CUDA or a Linux display server needs the course’s hosted notebook or a suitable environment such as WSL2.
+
+### Linux download tools
+
+Use Python with its `venv` support. Install `curl`, `aria2c` (package `aria2`), a current `yt-dlp`, FFmpeg, and Node.js 22 or newer or [Deno](https://docs.deno.com/runtime/getting_started/installation/). The downloader uses Deno when it is available or enables Node for yt-dlp.
 
 | Key | Program | Offline material |
 | --- | --- | --- |
@@ -29,7 +34,7 @@ A normal download exits successfully when the selected programs meet the guide�
 
 ## Set up Jupyter with your existing library
 
-Run `python3 setup_study_guide.py --skip-public` to install Jupyter and the notebook packages using the course files you already have.
+Run `py -3.12 setup_study_guide.py --skip-public` on Windows or `python3 setup_study_guide.py --skip-public` on Linux. MLP sets up Jupyter and uses the course files you already have.
 
 ## Import your own archives
 
@@ -42,11 +47,13 @@ If you already have course folders or ZIP and tar archives, you can restore them
 | `mit` | `MIT 6.S191 - Introduction to Deep Learning` | `lectures`, `slides`, and `exercise` |
 | `fast` | `fast.ai - Practical Deep Learning for Coders` | `lectures/Part 1`, `lectures/Part 2`, and `exercise` |
 
-Name the archives by their keys, such as `ml.zip` and `dl.tar.gz`, and put them in one folder:
+Name the archives by their keys, such as `ml.zip` and `dl.tar.gz`, and put them in one folder. On Windows, pass the archive folder as a quoted PowerShell path.
 
 ```sh
 python3 -B setup_study_guide.py --archives-dir "$HOME/Downloads/course-archives"
 ```
+
+In PowerShell, run `py -3.12 setup_study_guide.py --archives-dir "$HOME/Downloads/course-archives"`.
 
 Preserve original filenames and include the data and helper files used by each notebook. Use two-digit lecture prefixes for MIT and fast.ai, such as `01 - Lecture title.mp4`. For the Machine Learning Specialization, the guide uses the exact relative names in [the local catalog](../catalog/ml-specialization.json). Deep Learning Specialization week folders use the original `01_`, `02_`, and subsequent prefixes inside each course’s `lectures` folder.
 

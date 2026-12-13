@@ -11,6 +11,8 @@ import shutil
 import sqlite3
 import subprocess
 
+from guide_platform import WINDOWS, display_path, state_home
+
 CATALOG_DIR = Path(__file__).with_name("catalog")
 COURSE = json.loads((CATALOG_DIR / "ml-specialization.json").read_text(encoding="utf-8"))
 
@@ -51,8 +53,7 @@ FILE_VISIT_IDS = [hashlib.sha256(path.encode()).hexdigest()[:24] for path in COU
 
 @contextmanager
 def progress_store():
-    state_home = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
-    directory = state_home / "ml-course-map"
+    directory = state_home() / "ml-course-map"
     directory.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(directory / "progress.sqlite3")) as db, db:
         db.execute("""CREATE TABLE IF NOT EXISTS completed (
@@ -142,15 +143,25 @@ def available_commands(commands):
 def preferred_apps(path):
     suffix = path.suffix.lower()
     if suffix in VIDEO_TYPES:
-        return [("vlc", "VLC", VLC_APPS)]
+        return [("vlc", "VLC", vlc_commands())]
     if suffix in TEXT_TYPES - {".html"}:
         return [("code", "VS Code", CODE_APPS[:2]), ("codium", "VSCodium", CODE_APPS[2:])]
     return []
 
 
+def vlc_commands():
+    if not WINDOWS:
+        return VLC_APPS
+    folders = (os.environ.get(key) for key in ("ProgramFiles", "ProgramFiles(x86)"))
+    return [("vlc.exe",), *((str(Path(folder) / "VideoLAN" / "VLC" / "vlc.exe"),)
+                           for folder in folders if folder)]
+
+
 def launch(path, command, name):
     cwd = path if path.is_dir() else path.parent
-    if command[:2] == ("gio", "launch"):
+    if WINDOWS and not command:
+        os.startfile(display_path(path))
+    elif command[:2] == ("gio", "launch"):
         try:
             result = subprocess.run(
                 [*command, str(path)], cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -162,7 +173,7 @@ def launch(path, command, name):
             raise ValueError(f"{name} could not open this file. Choose another app.")
     else:
         subprocess.Popen(
-            [*command, str(path)], cwd=cwd,
+            [*command, display_path(path)], cwd=display_path(cwd),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
     return f"Open request sent to {name}."
@@ -219,6 +230,12 @@ def mime_handlers(path):
 
 
 def app_choices(path):
+    if WINDOWS:
+        choices = [("default", "System default", (), "Use the Windows file association")]
+        for key, name, commands in preferred_apps(path):
+            if command := next(available_commands(commands), None):
+                choices.append((key, name, command, "Suggested for this file"))
+        return choices
     choices = []
     gio_available = shutil.which("gio")
     default_id, registered = mime_handlers(path) if gio_available else (None, set())

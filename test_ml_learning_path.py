@@ -6,11 +6,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import select
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
+from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
@@ -336,9 +336,20 @@ class HTTPTests(unittest.TestCase):
 
     def test_symlink_escape_after_indexing(self):
         path = self.root / "video with spaces.mp4"
-        path.unlink()
-        path.symlink_to("/etc/passwd")
-        self.assertEqual(self.request(f"file/{self.video}")[0], 404)
+        with TemporaryDirectory() as outside:
+            target = Path(outside) / "outside.mp4"
+            target.write_bytes(b"outside")
+            path.unlink()
+            self.make_symlink(path, target)
+            self.assertEqual(self.request(f"file/{self.video}")[0], 404)
+
+    def make_symlink(self, link, target):
+        try:
+            link.symlink_to(target)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Windows cannot create symlinks for this user")
+            raise
 
     def test_progress_round_trip_and_rejects_cross_origin(self):
         route = "progress/known/complete"
@@ -407,11 +418,11 @@ class HTTPTests(unittest.TestCase):
         (course / "linked.markdown").write_text("# Linked", encoding="utf-8")
         outside = self.root / "outside.png"
         outside.write_bytes(b"outside")
-        (course / "escape.png").symlink_to(outside)
+        self.make_symlink(course / "escape.png", outside)
         hidden = course / ".private"
         hidden.mkdir()
         (hidden / "plot.png").write_bytes(b"private")
-        (course / "hidden.png").symlink_to(hidden / "plot.png")
+        self.make_symlink(course / "hidden.png", hidden / "plot.png")
         link = self.library.link(course, source, "Lesson")
         self.assertTrue(link["markdown"])
         index = link["file"]
@@ -432,6 +443,7 @@ class HTTPTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(related("markdown-file", path)[0], 404)
 
+    @unittest.skipIf(guide.WINDOWS, "Tests the Linux desktop association")
     def test_markdown_opens_in_obsidian_by_default(self):
         path = self.root / "class notes.md"
         link = self.library.link(self.root, path, "Reading")
@@ -443,6 +455,13 @@ class HTTPTests(unittest.TestCase):
             status = self.request(f"open/{link['file']}", "POST", {"Origin": self.origin})[0]
             self.assertEqual(status, 200)
             launch.assert_called_once_with(path, ("gio", "launch", str(app[1])), "Obsidian")
+
+    @unittest.skipUnless(guide.WINDOWS, "Tests the Windows desktop association")
+    def test_windows_opens_registered_path_with_the_default_app(self):
+        origin = {"Origin": self.origin}
+        with patch.object(guide.os, "startfile") as start:
+            self.assertEqual(self.request(f"open/{self.video}/with/default", "POST", origin)[0], 200)
+            start.assert_called_once_with(str(self.root / "video with spaces.mp4"))
 
     def test_stop_requires_local_origin_and_guide_token(self):
         self.assertEqual(self.request("shutdown", "POST")[0], 403)
@@ -562,8 +581,8 @@ class LaunchTests(unittest.TestCase):
                 appdir.mkdir()
                 key = guide.hashlib.sha256(str(library.root).encode()).hexdigest()[:16]
                 (appdir / f"{key}.url").write_text(origin + "/test/")
-                with (appdir / f"{key}.lock").open("a") as lock:
-                    guide.fcntl.flock(lock, guide.fcntl.LOCK_EX)
+                with (appdir / f"{key}.lock").open("a+b") as lock:
+                    guide.lock_file(lock)
                     with patch.object(guide.webbrowser, "open") as open_browser, patch.object(guide, "serve") as serve, \
                             patch.object(guide, "Library") as build:
                         guide.launch(library.root, b"Unused")
@@ -578,8 +597,12 @@ class LaunchTests(unittest.TestCase):
             env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "XDG_STATE_HOME": tmp}
             with subprocess.Popen(base + ["--no-browser"], stdout=subprocess.PIPE, text=True, env=env) as process:
                 try:
-                    ready, _, _ = select.select([process.stdout], [], [], 10)
-                    self.assertTrue(ready, "Guide did not start")
+                    with patch.dict(os.environ, XDG_RUNTIME_DIR=tmp):
+                        _, address_file = guide.runtime_files(directory)
+                    deadline = monotonic() + 10
+                    while not address_file.is_file() and process.poll() is None and monotonic() < deadline:
+                        sleep(0.05)
+                    self.assertTrue(address_file.is_file(), "Guide did not start")
                     url = process.stdout.readline().strip()
                     self.assertTrue(url.startswith("http://127.0.0.1:"))
                     with urlopen(url + "library", timeout=5) as response:

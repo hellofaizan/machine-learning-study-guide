@@ -8,25 +8,43 @@
   Pick up where you left off. Study ML with a course map, a lecture player, Jupyter labs, and progress that lives on your computer.
 </p>
 
-<p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#whats-inside">What’s inside</a> ·
-  <a href="docs/downloads.md">Offline setup</a>
-</p>
+## Download MLP
 
-![MLP in Blueprint, showing the course sidebar, weekly lessons, labs, and completion checkboxes](docs/screenshots/course-map.png)
+MLP runs natively on **Windows 10/11 (64-bit x86)** and Linux. Install Python 3.12 first. On Windows, use the 64-bit installer and leave the Python launcher enabled. [Get Python 3.12](https://www.python.org/downloads/release/python-31210/)
 
-## Quick start
-
-On Linux with Git and Python 3.11 or newer:
+- **ZIP** · [Download MLP](https://github.com/sickboydroid/mlp-study/archive/refs/heads/main.zip) and extract it. Open a terminal in the extracted folder next to `setup_study_guide.py`.
+- **Git** · Clone the repository, then open its folder.
 
 ```sh
 git clone https://github.com/sickboydroid/mlp-study.git
 cd mlp-study
+```
+
+## Quick start
+
+The setup command creates the course folders, installs Jupyter and the course Python packages in `.venv`, and downloads all four course libraries. Leave about **35 GB** free for the full setup. You can rerun it after an interruption.
+
+**Windows PowerShell**
+
+```powershell
+py -3.12 setup_study_guide.py
+py -3.12 ml_learning_path.py
+```
+
+Setup downloads its own FFmpeg, yt-dlp, Deno, and aria2 on Windows. It also installs the Microsoft C++ runtime if TensorFlow needs it. Windows may ask for administrator approval for that runtime.
+
+**Linux**
+
+Install the [Linux download tools](docs/downloads.md#linux-download-tools), then run:
+
+```sh
+python3 setup_study_guide.py
 python3 ml_learning_path.py
 ```
 
-MLP opens in your browser. You can explore the course maps and follow available online lectures right away. Press **Ctrl+C** in the terminal to stop it.
+MLP opens in your browser. Keep the terminal open while studying and press **Ctrl+C** to stop it. To browse first, run just the second command. If you already have course files, use `--skip-public` on setup to install Jupyter without downloading them again. See the [download guide](docs/downloads.md) to choose courses, skip videos, or use an existing archive.
+
+![MLP in Blueprint, showing the course sidebar, weekly lessons, labs, and completion checkboxes](docs/screenshots/course-map.png)
 
 ## What’s inside
 
@@ -43,15 +61,5 @@ MLP opens in your browser. You can explore the course maps and follow available 
 | ![An MIT lab opened from MLP in Jupyter Notebook](docs/screenshots/jupyter-notebook.png) | ![Appearance menu with System, two light themes, and two dark themes](docs/screenshots/appearance.png) |
 
 Screenshots use sample progress. [See course search](docs/screenshots/search.png).
-
-## Offline courses and Jupyter
-
-Stop MLP with **Ctrl+C**, then run:
-
-```sh
-python3 setup_study_guide.py && python3 ml_learning_path.py
-```
-
-Full setup downloads course files and prepares the local Jupyter environment. Allow about 30 GB of disk space for the complete library. Run setup again to resume an interrupted download. The [download guide](docs/downloads.md) covers dependencies, selecting courses, skipping videos, and importing material you already have.
 
 [Report an issue](https://github.com/sickboydroid/mlp-study/issues) · [Developer notes](docs/maintenance.md)

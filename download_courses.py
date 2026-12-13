@@ -4,10 +4,9 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from dataclasses import dataclass
-import fcntl
 import hashlib
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import shutil
 import stat
@@ -17,6 +16,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlsplit
 import zipfile
 
+from guide_platform import WINDOWS, display_path, library_path, lock_file
 from guide_support import course_sources
 import ml_learning_path as guide
 
@@ -24,6 +24,27 @@ import ml_learning_path as guide
 PROGRAMS = guide.PROGRAM_DIRECTORIES
 DOWNLOAD_ERRORS = (OSError, ValueError, zipfile.BadZipFile, tarfile.TarError, subprocess.CalledProcessError)
 ARCHIVE_SUFFIXES = (".zip", ".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".tar")
+WINDOWS_COURSE_NAMES = {
+    "Course 2 - Improving Deep Neural Networks: Hyperparameter Tuning, Regularization":
+    "Course 2 - Improving Deep Neural Networks - Hyperparameter Tuning, Regularization",
+}
+WINDOWS_INVALID_NAME = re.compile(
+    r'[<>:"|?*\x00-\x1f]|[ .]$|^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)',
+    re.IGNORECASE,
+)
+WINDOWS_DOWNLOAD_TOOLS = (
+    ("https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip",
+     "67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288",
+     {"aria2c": "aria2-1.37.0-win-64bit-build1/aria2c.exe"}),
+    ("https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+     "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+     {"ffmpeg": "ffmpeg-9.1-essentials_build/bin/ffmpeg.exe",
+      "ffprobe": "ffmpeg-9.1-essentials_build/bin/ffprobe.exe"}),
+    ("https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip",
+     "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade", {"deno": "deno.exe"}),
+    ("https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
+     "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6", {"yt-dlp": None}),
+)
 
 
 @dataclass(frozen=True)
@@ -78,7 +99,7 @@ def https_file(url, cache, digest=None):
     command = [
         "curl", "--fail", "--location", "--silent", "--show-error", "--proto", "=https",
         "--proto-redir", "=https", "--connect-timeout", "20", "--speed-limit", "1024",
-        "--speed-time", "45", "--retry", "3", "--retry-all-errors", "--output", str(partial),
+        "--speed-time", "45", "--retry", "3", "--retry-all-errors", "--output", display_path(partial),
     ]
     result = subprocess.run([*command, "--continue-at", "-", "--", url], stderr=subprocess.DEVNULL)
     if result.returncode in {22, 33, 36} and partial.exists() and partial.stat().st_size:
@@ -94,10 +115,46 @@ def https_file(url, cache, digest=None):
     return complete
 
 
-def archive_path(name):
+def prepare_windows_tools(cache, programs):
+    if not WINDOWS:
+        return {}
+    wanted = {"aria2c"} if "dl" in programs else set()
+    if {"ml", "mit", "fast"}.intersection(programs):
+        wanted.update(("ffmpeg", "deno", "yt-dlp"))
+    tools = {}
+    for url, digest, members in WINDOWS_DOWNLOAD_TOOLS:
+        if not wanted.intersection(members):
+            continue
+        # Use a separate directory versioned by the archive digest so updates are atomic.
+        destination = cache / "tools" / digest[:12]
+        if not all(present(destination / f"{name}.exe") for name in members):
+            print(f"Setting up {next(iter(members))} for Windows…", flush=True)
+            archive = https_file(url, cache, digest)
+            destination.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=destination) as scratch:
+                stage = Path(scratch)
+                for name, member in members.items():
+                    staged = stage / f"{name}.exe"
+                    if member is None:
+                        shutil.copyfile(archive, staged)
+                    else:
+                        with zipfile.ZipFile(archive) as source, source.open(member) as stream, staged.open("wb") as output:
+                            shutil.copyfileobj(stream, output)
+                    staged.replace(destination / staged.name)
+            archive.unlink()
+        tools.update({name: display_path(destination / f"{name}.exe") for name in members})
+    return tools
+
+
+def archive_path(name, *, windows=WINDOWS):
     path = PurePosixPath(name)
-    if path.is_absolute() or ".." in path.parts or "\\" in name:
+    if path.is_absolute() or ".." in path.parts or "\\" in name or PureWindowsPath(name).drive:
         raise ValueError("Archive contains an unsafe path.")
+    if windows:
+        parts = [WINDOWS_COURSE_NAMES.get(part, part) for part in path.parts]
+        if any(WINDOWS_INVALID_NAME.search(part) for part in parts):
+            raise ValueError(f"Archive path is invalid on Windows: {name}")
+        return PurePosixPath(*parts)
     return path
 
 
@@ -147,19 +204,42 @@ def unpack(archive, target, public_links=False):
             if out.is_relative_to(original):
                 continue
             if original.is_dir():
-                shutil.copytree(original, out, copy_function=os.link)
+                shutil.copytree(original, out, copy_function=link_or_copy)
             else:
-                os.link(original, out)
+                link_or_copy(original, out)
+
+
+def redirected(path):
+    if not WINDOWS:
+        return path.is_symlink()
+    try:
+        return bool(path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    except FileNotFoundError:
+        return False
+
+
+def link_or_copy(source, target):
+    try:
+        os.link(source, target)
+    except OSError as error:
+        if not WINDOWS or getattr(error, "winerror", None) not in {1, 17, 50}:
+            raise
+        # A Windows volume without hard links can still publish via an exclusive rename.
+        target = Path(target)
+        with TemporaryDirectory(dir=target.parent) as scratch:
+            pending = Path(scratch) / "download"
+            shutil.copyfile(source, pending)
+            pending.rename(target)
 
 
 def merge(staged, destination):
     """Publish verified files, preserving each existing file or folder."""
-    if destination.is_symlink():
+    if redirected(destination):
         raise OSError(f"Destination is a symbolic link: {destination}")
     destination.mkdir(parents=True, exist_ok=True)
     for source in staged.iterdir():
         target = destination / source.name
-        if target.is_symlink():
+        if redirected(target):
             raise OSError(f"Destination is a symbolic link: {target}")
         if source.is_dir():
             if target.exists() and not target.is_dir():
@@ -167,7 +247,7 @@ def merge(staged, destination):
             merge(source, target)
         else:
             try:
-                os.link(source, target)
+                link_or_copy(source, target)
             except FileExistsError:
                 if not target.is_file():
                     raise OSError(f"Expected a file: {target}") from None
@@ -213,8 +293,7 @@ def install_public(pkg, cache):
 
 
 def import_archive(key, source, checksum, root, cache):
-    url = urlsplit(source)
-    if url.scheme:
+    if not Path(source).drive and urlsplit(source).scheme:
         if not checksum:
             raise ValueError("Supply --sha256 for a remote archive.")
         archive = https_file(source, cache, checksum)
@@ -240,13 +319,13 @@ def present(path):
 
 def publish_file(staged, target, root):
     for parent in target.relative_to(root).parents:
-        if (root / parent).is_symlink():
+        if redirected(root / parent):
             raise OSError(f"Destination is a symbolic link: {root / parent}")
-    if target.is_symlink():
+    if redirected(target):
         raise OSError(f"Destination is a symbolic link: {target}")
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.link(staged, target)
+        link_or_copy(staged, target)
     except FileExistsError:
         if not present(target):
             raise OSError(f"Expected a nonempty file: {target}") from None
@@ -278,7 +357,7 @@ def video_jobs(root, manifest, programs):
                 yield folder / f"{prefix} - {title}.mp4", [f"https://www.youtube.com/watch?v={video_id}"]
 
 
-def install_video(path, sources, root, cache):
+def install_video(path, sources, root, cache, tools):
     failures = []
     stream_sources = []
     for url in sources:
@@ -289,9 +368,10 @@ def install_video(path, sources, root, cache):
         try:
             video = https_file(url, cache)
             with video.open("rb") as file:
-                if file.read(8)[4:] != b"ftyp":
-                    video.unlink()
-                    raise ValueError("The official video URL did not return an MP4.")
+                header = file.read(8)
+            if header[4:] != b"ftyp":
+                video.unlink()
+                raise ValueError("The official video URL did not return an MP4.")
             publish_file(video, path, root)
             video.unlink()
             return
@@ -299,16 +379,21 @@ def install_video(path, sources, root, cache):
             failures.append(str(error))
     if not stream_sources:
         raise OSError(failures[-1] if failures else "No video source was configured.")
-    if not shutil.which("yt-dlp") or not shutil.which("ffmpeg"):
+    downloader = tools.get("yt-dlp") or shutil.which("yt-dlp")
+    ffmpeg = tools.get("ffmpeg") or shutil.which("ffmpeg")
+    if not downloader or not ffmpeg:
         raise OSError("Install yt-dlp and FFmpeg to download the streaming sources.")
     job_id = hashlib.sha256(str(path.relative_to(root)).encode()).hexdigest()
     stage = cache / "videos" / job_id
     stage.mkdir(parents=True, exist_ok=True)
-    command = ["yt-dlp", "--ignore-config", "--no-playlist", "--no-overwrites",
+    command = [downloader, "--ignore-config", "--no-playlist", "--no-overwrites",
+               "--ffmpeg-location", str(Path(ffmpeg).parent),
                "--no-progress", "--socket-timeout", "20", "--retries", "2",
                "--fragment-retries", "2", "--concurrent-fragments", "4",
                "--abort-on-unavailable-fragments", "--merge-output-format", "mp4"]
-    if shutil.which("node"):
+    if deno := tools.get("deno"):
+        command += ["--js-runtimes", f"deno:{deno}"]
+    elif shutil.which("node"):
         command += ["--js-runtimes", "node", "--remote-components", "ejs:github"]
     for url in stream_sources:
         # Keep partial files separate when switching mirrors.
@@ -321,8 +406,8 @@ def install_video(path, sources, root, cache):
             stem = stage / f"{name}-{attempt}"
             result = subprocess.run(
                 [*command, "-S", f"vcodec:h264,res:{resolution}", "-f", format_spec,
-                 "-o", f"{stem}.%(ext)s", "--", url],
-                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                 "-o", f"{display_path(stem)}.%(ext)s", "--", url],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
             )
             video = stem.with_suffix(".mp4")
             if not result.returncode and present(video):
@@ -335,25 +420,26 @@ def install_video(path, sources, root, cache):
 
 
 def dl_torrent_files(aria, metadata, info_hash, course_folders):
-    result = subprocess.run([*aria, "--show-files", str(metadata)], capture_output=True, text=True, check=True,
+    result = subprocess.run([*aria, "--show-files", display_path(metadata)], capture_output=True,
+                            encoding="utf-8", check=True,
                             env={**os.environ, "LC_ALL": "C"})
     if f"Info Hash: {info_hash}" not in result.stdout.splitlines():
         raise ValueError("The torrent metadata has a different info hash.")
-    rows = re.findall(r"^\s*\d+\|\./([^\n]+)\n\s*\|[^\n]+?\(([0-9,]+)\)\s*$",
+    rows = re.findall(r"^\s*(\d+)\|\./([^\n]+)\n\s*\|[^\n]+?\(([0-9,]+)\)\s*$",
                       result.stdout, re.MULTILINE)
     files = {}
-    for name, size in rows:
+    for index, name, size in rows:
         path = archive_path(name)
         if (len(path.parts) < 3 or path.parts[0] != "Coursera - Deep Learning Specialization"
                 or path.parts[1] not in course_folders or path in files):
             raise ValueError(f"Unexpected torrent path: {path}")
-        files[path] = int(size.replace(",", ""))
+        files[path] = int(index), int(size.replace(",", ""))
     if len(files) != 1042 or {path.parts[1] for path in files} != set(course_folders):
         raise ValueError("The torrent metadata is missing Deep Learning Specialization files.")
     return files
 
 
-def install_dl_lectures(root, cache, manifest):
+def install_dl_lectures(root, cache, manifest, tools):
     folders = dict(zip(manifest["dl_torrent"]["slugs"],
                        (f"{n}. {title}" for n, (title, _) in enumerate(guide.DL_COURSES, 1)), strict=True))
     destination = root / PROGRAMS["dl"]
@@ -361,13 +447,14 @@ def install_dl_lectures(root, cache, manifest):
                if not path.name.endswith("-extended-description-mixed.mp4") and present(path)) >= target
            for name, target in zip(folders.values(), guide.OFFLINE_TARGETS["dl"][0], strict=True)):
         return
-    if not shutil.which("aria2c"):
+    command = tools.get("aria2c") or shutil.which("aria2c")
+    if not command:
         raise OSError("Install aria2 to download the Deep Learning Specialization lectures.")
     cache = cache / "dl-torrent"
     cache.mkdir(exist_ok=True)
     info_hash = manifest["dl_torrent"]["hash"]
     metadata = cache / (info_hash + ".torrent")
-    aria = ["aria2c", "--no-conf", f"--dir={cache}", f"--dht-file-path={cache / 'dht.dat'}",
+    aria = [command, "--no-conf", f"--dir={display_path(cache)}", f"--dht-file-path={display_path(cache / 'dht.dat')}",
             "--seed-time=0", "--bt-stop-timeout=90", "--summary-interval=30",
             "--console-log-level=warn", "--file-allocation=none", "--auto-file-renaming=false"]
     if not metadata.is_file():
@@ -376,19 +463,24 @@ def install_dl_lectures(root, cache, manifest):
         if subprocess.run([*aria, "--bt-metadata-only=true", "--bt-save-metadata=true", magnet]).returncode:
             raise OSError("Could not fetch torrent metadata. Rerun when peers are available.")
     files = dl_torrent_files(aria, metadata, info_hash, folders)
-    required = sum(max(0, size - ((cache / path).stat().st_size if (cache / path).is_file() else 0))
-                   for path, size in files.items())
+    downloaded = {path: cache / (f"files/{index}" if WINDOWS else path)
+                  for path, (index, _) in files.items()}
+    required = sum(max(0, size - (downloaded[path].stat().st_size if downloaded[path].is_file() else 0))
+                   for path, (_, size) in files.items())
     if shutil.disk_usage(cache).free < required:
         raise OSError(f"Free at least {required / 1024**3:.1f} GiB for the remaining torrent files.")
-    if subprocess.run([*aria, "--continue=true", "--check-integrity=true", str(metadata)]).returncode:
+    if WINDOWS:
+        # aria2's Windows build uses MAX_PATH. Download by file index, then publish the original names.
+        aria.extend(f"--index-out={index}=files/{index}" for index, _ in files.values())
+    if subprocess.run([*aria, "--continue=true", "--check-integrity=true", display_path(metadata)]).returncode:
         raise OSError("The torrent is incomplete. Rerun to resume when peers are available.")
-    for path, size in files.items():
-        if not (cache / path).is_file() or (cache / path).stat().st_size != size:
+    for path, (_, size) in files.items():
+        if not downloaded[path].is_file() or downloaded[path].stat().st_size != size:
             raise ValueError(f"Missing or incomplete torrent file: {path}")
     for path in files:
         target = destination / folders[path.parts[1]] / "lectures" / Path(*path.parts[2:])
-        publish_file(cache / path, target, root)
-    shutil.rmtree(cache / "Coursera - Deep Learning Specialization")
+        publish_file(downloaded[path], target, root)
+    shutil.rmtree(cache / ("files" if WINDOWS else "Coursera - Deep Learning Specialization"))
 
 
 def install_data_file(path, url, size, root, cache):
@@ -439,10 +531,12 @@ def install_dl_data(root, cache, manifest):
             print(f"Deep Learning dataset {directory}: {error}", flush=True)
             errors = True
 
-    jobs = ((Path(relative).name, install_data_file, (
-                exercise / relative, f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t",
+    paths = [(exercise / archive_path(relative), file_id, size)
+             for relative, file_id, size in manifest["dl_data_files"]]
+    jobs = ((path.name, install_data_file, (
+                path, f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t",
                 size, root, cache,
-            )) for relative, file_id, size in manifest["dl_data_files"] if not present(exercise / relative))
+            )) for path, file_id, size in paths if not present(path))
     errors |= run_downloads(jobs, workers=6, report_success=False)
     if errors:
         raise OSError("Some Deep Learning lab data is missing. Rerun to retry.")
@@ -523,6 +617,25 @@ def course_parser(description=__doc__):
     return parser
 
 
+def create_course_folders(root, programs):
+    ml_courses = sorted({name.split("/", 1)[0] for name in guide.legacy.COURSE["paths"]})
+    dl_courses = (f"{number}. {name}" for number, (name, _) in enumerate(guide.DL_COURSES, 1))
+    layout = {
+        "ml": ["slides", *ml_courses],
+        "dl": ["exercise", *(f"{course}/{folder}" for course in dl_courses for folder in ("lectures", "slides"))],
+        "mit": ["lectures", "slides", "exercise"],
+        "fast": ["lectures/Part 1", "lectures/Part 2", "exercise"],
+    }
+    for key in programs:
+        for relative in layout[key]:
+            directory = root
+            for component in (PROGRAMS[key], *relative.split("/")):
+                directory /= component
+                if redirected(directory):
+                    raise OSError(f"Destination is a symbolic link or junction: {directory}")
+                directory.mkdir(exist_ok=True)
+
+
 def download(args, parser):
     sources = assignments(args.archive, parser)
     if args.archives_dir:
@@ -533,16 +646,18 @@ def download(args, parser):
     hashes = assignments(args.sha256, parser)
     if hashes.keys() - sources.keys() or any(not re.fullmatch("[a-fA-F0-9]{64}", value) for value in hashes.values()):
         parser.error("Each SHA-256 must contain 64 hexadecimal digits and match an archive key.")
-    root = args.root.expanduser().resolve()
+    root = library_path(args.root)
     programs = args.only or PROGRAMS
     if args.verify:
         return 0 if verify(root, programs) else 2
     cache = root / ".course-downloads"
+    if redirected(cache):
+        raise OSError(f"Download cache is a symbolic link or junction: {cache}")
     cache.mkdir(parents=True, exist_ok=True)
     failed = False
-    with (cache / "download.lock").open("a") as lock:
+    with (cache / "download.lock").open("a+b") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_file(lock)
         except BlockingIOError:
             parser.error("A download is already running for this library.")
         for key, source in sources.items():
@@ -552,6 +667,7 @@ def download(args, parser):
             except (OSError, ValueError, zipfile.BadZipFile, tarfile.TarError) as error:
                 print(f"{key}: {error}", flush=True)
                 failed = True
+        create_course_folders(root, dict.fromkeys([*programs, *sources]))
         if not args.skip_public:
             manifest = course_sources()
             selected = [root / PROGRAMS[key] for key in programs]
@@ -565,9 +681,10 @@ def download(args, parser):
                 extras.extend([("Deep Learning lab data", install_dl_data, (root, cache, manifest)),
                                ("Deep Learning slides", copy_dl_slides, (root,))])
             if not args.skip_videos:
+                tools = prepare_windows_tools(cache, programs)
                 if "dl" in programs:
-                    extras.append(("Deep Learning lectures", install_dl_lectures, (root, cache, manifest)))
-                extras.extend((path.name, install_video, (path, urls, root, cache))
+                    extras.append(("Deep Learning lectures", install_dl_lectures, (root, cache, manifest, tools)))
+                extras.extend((path.name, install_video, (path, urls, root, cache, tools))
                               for path, urls in video_jobs(root, manifest, programs))
             failed |= run_downloads(extras)
     ready = verify(root, programs)
@@ -578,7 +695,10 @@ def download(args, parser):
 
 def main():
     parser = course_parser()
-    return download(parser.parse_args(), parser)
+    try:
+        return download(parser.parse_args(), parser)
+    except DOWNLOAD_ERRORS as error:
+        parser.exit(1, f"Download failed. Rerun to continue.\n{error}\n")
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ mitdeeplearning
 comet-ml
 gym==0.26.2
 gymnasium[classic-control]
-Box2D; platform_machine == "x86_64"
+Box2D; platform_machine == "x86_64" or platform_machine == "AMD64"
 pyvirtualdisplay
 tabulate
 faker

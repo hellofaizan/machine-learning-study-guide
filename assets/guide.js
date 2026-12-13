@@ -198,7 +198,7 @@ function note(message, error = false) {
 }
 
 async function request(path, options = {}) {
-  if (serverStopped) throw new Error('MLP is stopped. Run python3 ml_learning_path.py to reopen it.');
+  if (serverStopped) throw new Error('MLP is stopped. Start it again from your terminal or launcher.');
   const response = await fetch(path, options);
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.message || 'The local guide could not complete this request.');
@@ -1171,7 +1171,7 @@ byId('stop-server').addEventListener('click', async event => {
     await request('shutdown', {method:'POST'});
     serverStopped = true;
     coverageRequest?.abort();
-    byId('server-state').textContent = 'Server stopped. Run python3 ml_learning_path.py to reopen MLP.';
+    byId('server-state').textContent = 'Server stopped. Start MLP again from your terminal or launcher.';
     const loading = byId('course-coverage').querySelector('.coverage-loading');
     if (loading) loading.textContent = 'Start the guide to check course coverage.';
     for (const button of byId('storage-entries').querySelectorAll('button')) button.disabled = true;
@@ -1513,7 +1513,7 @@ window.addEventListener('hashchange', () => {
 
 if (location.protocol === 'file:') {
   content.replaceChildren(heading('', 'Open from the terminal',
-    'Run python3 ml_learning_path.py to open MLP.'));
+    'Start MLP from your terminal or launcher.'));
   search.closest('.searchbar').hidden = true;
   document.querySelector('.guide-nav').hidden = true;
   if (sidebarResize) sidebarResize.hidden = true;

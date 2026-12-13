@@ -12,6 +12,8 @@ from threading import Lock
 from time import monotonic, sleep
 from urllib.parse import quote
 
+from guide_platform import display_path, environment_python
+
 
 NOTEBOOK_ENV = Path(__file__).resolve().with_name(".venv")
 
@@ -41,7 +43,7 @@ class NotebookServer:
             return f"http://127.0.0.1:{self.port}/notebooks/{quote(relative)}?token={self.token}"
 
     def start(self):
-        python = NOTEBOOK_ENV / "bin/python"
+        python = environment_python(NOTEBOOK_ENV)
         if not python.is_file():
             if importlib.util.find_spec("notebook") is None:
                 raise OSError("Jupyter Notebook is unavailable. Run python3 setup_study_guide.py --skip-public.")
@@ -67,7 +69,7 @@ class NotebookServer:
                    "--ServerApp.terminals_enabled=False"]
         try:
             with log.open("w", encoding="utf-8") as output:
-                self.process = subprocess.Popen(command, cwd=self.root, env=env, stdin=subprocess.DEVNULL,
+                self.process = subprocess.Popen(command, cwd=display_path(self.root), env=env, stdin=subprocess.DEVNULL,
                                                 stdout=output, stderr=subprocess.STDOUT)
             info = runtime / f"jpserver-{self.process.pid}.json"
             deadline = monotonic() + 25
