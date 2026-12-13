@@ -50,8 +50,10 @@ def install_notebook():
         python = environment_python(NOTEBOOK_ENV)
         if not python.is_file():
             subprocess.run([uv, "venv", "--allow-existing", "--python", "3.12", NOTEBOOK_ENV], check=True)
+        # Keep Windows setup independent of Rust and MSVC Build Tools.
+        wheels = ["--only-binary=:all:", "--no-binary=mitdeeplearning,gym,seqeval"] if WINDOWS else []
         subprocess.run(
-            [uv, "pip", "install", "--python", python, "--torch-backend", "cpu",
+            [uv, "pip", "install", "--python", python, "--torch-backend", "cpu", *wheels,
              "--build-constraints", Path(__file__).with_name("notebook-build-constraints.txt"),
              "-r", Path(__file__).with_name("notebook-requirements.txt")],
             check=True,
@@ -66,7 +68,7 @@ def main():
         if not args.verify:
             print("Setting up Jupyter Notebook and the course Python packages…", flush=True)
             install_notebook()
-        return download_courses.download(args, parser)
+        return download_courses.download(args, parser, for_notebooks=True)
     except BlockingIOError:
         parser.exit(1, "Notebook setup is already running for this checkout.\n")
     except download_courses.DOWNLOAD_ERRORS as error:

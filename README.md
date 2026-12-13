@@ -31,7 +31,7 @@ py -3.12 setup_study_guide.py
 py -3.12 ml_learning_path.py
 ```
 
-Setup downloads its own FFmpeg, yt-dlp, Deno, and aria2 on Windows. It also installs the Microsoft C++ runtime if TensorFlow needs it. Windows may ask for administrator approval for that runtime.
+Setup downloads its own FFmpeg, yt-dlp, Deno, aria2, and Graphviz on Windows. It also installs the Microsoft C++ runtime if TensorFlow needs it. Windows may ask for administrator approval for that runtime.
 
 **Linux**
 

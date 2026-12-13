@@ -26,7 +26,9 @@ torchaudio
 fastai
 fastbook
 fastkaggle
-nbdev
+nbdev; sys_platform != "win32"
+# nbdev 2 supplies the fast.ai course API without requiring Rust on Windows.
+nbdev>=2.4,<3; sys_platform == "win32"
 datasets
 transformers>=4.49,<5
 sentencepiece

@@ -7,11 +7,11 @@ Run setup from the project folder. It creates the library folders and installs J
 | Windows PowerShell | `py -3.12 setup_study_guide.py` | `py -3.12 download_courses.py` |
 | Linux | `python3 setup_study_guide.py` | `python3 download_courses.py` |
 
-Windows setup uses the built-in `curl.exe` and puts its own copies of aria2, FFmpeg, yt-dlp, and Deno in the library’s `.course-downloads/tools` folder. Keep the project in a short, writable path such as `C:\MLP` or a folder in your user directory. The Windows notebook environment uses CPU TensorFlow and PyTorch. A course lab that explicitly requires CUDA or a Linux display server needs the course’s hosted notebook or a suitable environment such as WSL2.
+Windows setup uses the built-in `curl.exe` and puts its own copies of aria2, FFmpeg, yt-dlp, Deno, and Graphviz in the library’s `.course-downloads/tools` folder. Keep the project in a short, writable path such as `C:\MLP` or a folder in your user directory. The Windows notebook environment uses CPU TensorFlow and PyTorch. A course lab that explicitly requires CUDA or a Linux display server needs the course’s hosted notebook or a suitable environment such as WSL2.
 
 ### Linux download tools
 
-Use Python with its `venv` support. Install `curl`, `aria2c` (package `aria2`), a current `yt-dlp`, FFmpeg, and Node.js 22 or newer or [Deno](https://docs.deno.com/runtime/getting_started/installation/). The downloader uses Deno when it is available or enables Node for yt-dlp.
+Use Python with its `venv` support. Install `curl`, `aria2c` (package `aria2`), a current `yt-dlp`, FFmpeg, and Node.js 22 or newer or [Deno](https://docs.deno.com/runtime/getting_started/installation/). The downloader uses Deno when it is available or enables Node for yt-dlp. Install `graphviz` if you want to render diagrams inside the fast.ai labs.
 
 | Key | Program | Offline material |
 | --- | --- | --- |

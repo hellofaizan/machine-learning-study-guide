@@ -44,6 +44,10 @@ WINDOWS_DOWNLOAD_TOOLS = (
      "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade", {"deno": "deno.exe"}),
     ("https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
      "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6", {"yt-dlp": None}),
+    ("https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.2/"
+     "windows_10_cmake_Release_Graphviz-16.1.2-win64.zip",
+     "0924501672e796e05d3b6dd402d518e352ed28e9329dc668f40ce52357aa9f4b",
+     {"dot": "Graphviz-16.1.2-win64/bin/dot.exe"}),
 )
 
 
@@ -115,34 +119,37 @@ def https_file(url, cache, digest=None):
     return complete
 
 
-def prepare_windows_tools(cache, programs):
+def prepare_windows_tools(cache, programs, *, for_notebooks=False):
     if not WINDOWS:
         return {}
     wanted = {"aria2c"} if "dl" in programs else set()
     if {"ml", "mit", "fast"}.intersection(programs):
         wanted.update(("ffmpeg", "deno", "yt-dlp"))
+    if for_notebooks:
+        wanted.update(("ffmpeg", "dot"))
     tools = {}
     for url, digest, members in WINDOWS_DOWNLOAD_TOOLS:
         if not wanted.intersection(members):
             continue
-        # Use a separate directory versioned by the archive digest so updates are atomic.
+        # Keep each tool's DLLs and plugins beside its executable.
         destination = cache / "tools" / digest[:12]
-        if not all(present(destination / f"{name}.exe") for name in members):
+        executables = {name: member or f"{name}.exe" for name, member in members.items()}
+        if not all(present(destination / relative) for relative in executables.values()):
             print(f"Setting up {next(iter(members))} for Windows…", flush=True)
             archive = https_file(url, cache, digest)
-            destination.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(dir=destination) as scratch:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=destination.parent) as scratch:
                 stage = Path(scratch)
-                for name, member in members.items():
-                    staged = stage / f"{name}.exe"
-                    if member is None:
-                        shutil.copyfile(archive, staged)
-                    else:
-                        with zipfile.ZipFile(archive) as source, source.open(member) as stream, staged.open("wb") as output:
-                            shutil.copyfileobj(stream, output)
-                    staged.replace(destination / staged.name)
+                if url.endswith(".zip"):
+                    unpack(archive, stage)
+                else:
+                    relative, = executables.values()
+                    shutil.copyfile(archive, stage / relative)
+                if not all(present(stage / relative) for relative in executables.values()):
+                    raise ValueError(f"The Windows tool archive is missing an executable: {url}")
+                merge(stage, destination)
             archive.unlink()
-        tools.update({name: display_path(destination / f"{name}.exe") for name in members})
+        tools.update({name: display_path(destination / relative) for name, relative in executables.items()})
     return tools
 
 
@@ -636,7 +643,7 @@ def create_course_folders(root, programs):
                 directory.mkdir(exist_ok=True)
 
 
-def download(args, parser):
+def download(args, parser, *, for_notebooks=False):
     sources = assignments(args.archive, parser)
     if args.archives_dir:
         try:
@@ -668,6 +675,8 @@ def download(args, parser):
                 print(f"{key}: {error}", flush=True)
                 failed = True
         create_course_folders(root, dict.fromkeys([*programs, *sources]))
+        video_programs = () if args.skip_public or args.skip_videos else programs
+        tools = prepare_windows_tools(cache, video_programs, for_notebooks=for_notebooks)
         if not args.skip_public:
             manifest = course_sources()
             selected = [root / PROGRAMS[key] for key in programs]
@@ -681,7 +690,6 @@ def download(args, parser):
                 extras.extend([("Deep Learning lab data", install_dl_data, (root, cache, manifest)),
                                ("Deep Learning slides", copy_dl_slides, (root,))])
             if not args.skip_videos:
-                tools = prepare_windows_tools(cache, programs)
                 if "dl" in programs:
                     extras.append(("Deep Learning lectures", install_dl_lectures, (root, cache, manifest, tools)))
                 extras.extend((path.name, install_video, (path, urls, root, cache, tools))
