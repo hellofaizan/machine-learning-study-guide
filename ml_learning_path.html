@@ -61,8 +61,6 @@
         <fieldset>
           <legend>Live 3D</legend>
           <button type="button" data-theme-choice="eclipse" aria-pressed="false">Eclipse</button>
-          <button type="button" data-theme-choice="dawn" aria-pressed="false">Dawn</button>
-          <button type="button" data-theme-choice="orbit" aria-pressed="false">Orbit</button>
         </fieldset>
         <fieldset>
           <legend>Light</legend>
@@ -122,6 +120,13 @@
 <div class="scene-tools" hidden>
   <button type="button" id="scene-sound" aria-pressed="false">Sound off</button>
   <button type="button" id="scene-motion">Pause</button>
+  <select id="encounter" aria-label="Start a cosmic event">
+    <option value="">Start event</option>
+    <option value="blue">Blue giant</option>
+    <option value="red">Red giant</option>
+    <option value="white">White dwarf</option>
+    <option value="binary">Black hole merger</option>
+  </select>
   <button type="button" id="scene-back">Back to study</button>
 </div>
 <div id="celebration" class="celebration" role="status"></div>

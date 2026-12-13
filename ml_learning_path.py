@@ -32,8 +32,9 @@ DL_DIR = "Deep Learning Specialization"
 MIT_DIR = "MIT 6.S191 - Introduction to Deep Learning"
 FAST_DIR = "fast.ai - Practical Deep Learning for Coders"
 DEFAULT_ROOT = HERE
-THEMES = {"system", "light", "dark", "sepia", "aubergine", "orbit", "dawn", "eclipse"}
-LEGACY_THEMES = {"glacier": "light", "blush": "sepia", "midnight": "dark", "glossy": "aubergine"}
+THEMES = {"system", "light", "dark", "sepia", "aubergine", "eclipse"}
+LEGACY_THEMES = {"orbit": "eclipse", "dawn": "eclipse",
+                 "glacier": "light", "blush": "sepia", "midnight": "dark", "glossy": "aubergine"}
 PROGRAM_DIRECTORIES = dict(ml=ML_DIR, dl=DL_DIR, mit=MIT_DIR, fast=FAST_DIR)
 OFFLINE_TARGETS = {
     "ml": ((42, 63, 46), 68),

@@ -13,7 +13,7 @@
 | `ml_learning_path.html` | Page shell, accessible controls, and icon symbols |
 | `assets/guide.js` | Navigation, filters, progress view, player, and study position |
 | `assets/completion-chart.js` | Date ranges, monthly aggregation, and the completion chart |
-| `assets/sky.js` | Live theme lifecycle, Canvas fallback, and synthesized sound |
+| `assets/sky.js` | Eclipse event timeline, Canvas fallback, and synthesized sound |
 | `assets/eclipse.js` | Three.js scene, lensing shader and particle system |
 | `assets/guide.css` | Layout, typography, course meters, and responsive styles |
 | `download_courses.py` | Pinned public downloads, resumable cache, validated archive import, and offline coverage |

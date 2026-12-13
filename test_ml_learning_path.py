@@ -525,7 +525,7 @@ class HTTPTests(unittest.TestCase):
     def test_theme_saves_and_is_visible_on_later_requests(self):
         self.assertEqual(self.request("theme/dark", "POST")[0], 403)
         origin = {"Origin": self.origin}
-        for theme in ("system", "light", "dark", "sepia", "orbit", "dawn", "eclipse", "aubergine"):
+        for theme in ("system", "light", "dark", "sepia", "eclipse", "aubergine"):
             with self.subTest(theme=theme):
                 self.assertEqual(self.request(f"theme/{theme}", "POST", origin)[0], 200)
                 self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], theme)
@@ -535,6 +535,7 @@ class HTTPTests(unittest.TestCase):
     def test_legacy_theme_preferences_map_to_their_replacements(self):
         origin = {"Origin": self.origin}
         for previous, replacement in (("glacier", "light"), ("blush", "sepia"),
+                                      ("dawn", "eclipse"), ("orbit", "eclipse"),
                                       ("midnight", "dark"), ("glossy", "aubergine")):
             with self.subTest(previous=previous):
                 with guide.resume_store() as db:

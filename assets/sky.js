@@ -1,155 +1,63 @@
 'use strict';
 
-// One canvas follows the active cover. Project a moving height field back-to-front
-// so nearer ridges occlude the lines and points on more distant slopes.
-function createSky(motion, reducedMotion) {
-  const canvas = document.createElement('canvas');
-  canvas.setAttribute('aria-hidden', 'true');
-  canvas.className = 'sky';
-  const ctx = canvas.getContext('2d');
-  const tau = Math.PI * 2;
-  const stars = Array.from({length:160}, () => [Math.random(), Math.random(), Math.random()]);
-  let visible = false, frame, last = 0, time = 0, night;
-  let pan = 0, target = 0;
-  const disc = (x, y, r, fill) => {
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, tau);
-    ctx.fillStyle = fill;
-    ctx.fill();
+// A shared timeline drives both renderers and the soundscape. Distances are
+// in shadow radii. These are cinematic trajectories, not a relativity solver.
+const encounters = {
+  blue:   {color:[.16,.57,1], size:.23, seconds:13, pitch:168},
+  red:    {color:[1,.12,.035], size:.36, seconds:16, pitch:92},
+  white:  {color:[.68,.81,1], size:.115, seconds:10, pitch:260},
+  binary: {color:[.25,.67,1], size:.51, seconds:21, pitch:52}
+};
+
+function encounterAt(kind, age, direction, offset) {
+  const spec = encounters[kind];
+  const u = Math.max(0,Math.min(1,age/spec.seconds));
+  const smooth = (a,b) => {
+    const f = Math.min(1,Math.max(0,(u-a)/(b-a)));
+    return f*f*(3-2*f);
   };
+  const binary = kind === 'binary';
+  const approach = Math.min(1,u/.76);
+  const winding = kind === 'red' ? 3.1 : kind === 'white' ? 6.8 : 4.5;
+  const sweep = binary ? 4.2*approach+12*approach**4 : 1.1*approach+winding*approach**3;
+  const angle = offset + direction*sweep;
+  const separation = binary ? 1.66+2.75*(1-approach)**2-1.66*smooth(.64,.76)
+    : .84 + 3.35*(1-approach)**.72;
+  const strength = smooth(0,.1)*(1-smooth(.92,1));
+  const fade = smooth(0,.11)*(1-smooth(binary ? .70 : .62,.76));
+  const shock = Math.max(0,(u-.71)/.29);
+  const burst = smooth(.67,.77)*(1-smooth(.77,1));
+  const stretch = binary ? 0 : smooth(kind === 'white' ? .47 : kind === 'red' ? .2 : .3,.74);
+  const x = separation*Math.cos(angle), y = separation*Math.sin(angle)*.83;
+  return {...spec,binary,direction,x,y,angle:Math.atan2(y,x),fade,shock,burst,stretch,
+    zoom:1-.23*strength+.12*burst, pull:binary ? .23*fade : .04*fade,
+    pitch:spec.pitch*(1+(binary ? 5 : 1.4)*approach**5)*(1-.76*smooth(.73,.91))};
+}
 
-  function planet(x, y, r) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(-.28 + .04 * Math.sin(time / 8));
-    const glow = ctx.createRadialGradient(0, 0, r * .6, 0, 0, r * 2.6);
-    glow.addColorStop(0, night ? '#6c72ffab' : '#ffb388b0');
-    glow.addColorStop(1, night ? '#6c72ff00' : '#ffb38800');
-    disc(0, 0, r * 2.6, glow);
-    // The back half of the ring passes behind the sphere.
-    for (let side = 1; side >= 0; side--) {
-      for (const scale of [1.42, 1.53, 1.6, 1.95]) {
-        ctx.beginPath();
-        ctx.ellipse(0, 0, r * scale, r * scale * .21, 0, side * Math.PI, (side + 1) * Math.PI);
-        ctx.strokeStyle = night ? '#becbffb0' : '#ffffffed';
-        ctx.lineWidth = scale === 1.53 ? r * .065 : .9;
-        ctx.stroke();
-      }
-      const phase = (time * .26 + .7) % tau;
-      if (Math.floor(phase / Math.PI) === side) {
-        disc(r * 1.95 * Math.cos(phase), r * .41 * Math.sin(phase), r * .075, night ? '#a9f6ff' : '#a16070');
-      }
-      if (side) {
-        const light = ctx.createRadialGradient(-r*.54, -r*.72, 0, -r*.3, -r*.42, r*1.47);
-        const palette = night ? ['#edffff','#99b6ff','#6a62eb','#302778','#100f33'] :
-          ['#fffdec','#ffdda5','#ff9a70','#ea7380','#ab6194'];
-        palette.forEach((color, i) => light.addColorStop(i/4, color));
-        disc(0, 0, r, light);
-        ctx.save();
-        ctx.clip();
-        for (let i = 0; i < 60; i++) {
-          ctx.beginPath();
-          ctx.ellipse(0, r * (i / 27 - 1.46), r * 1.3, r * .38, 0, 0, Math.PI);
-          ctx.strokeStyle = 'rgba(255,255,255,' + (.06 + .05*Math.sin(i*2 + time*.3)) + ')';
-          ctx.lineWidth = 1 + Math.sin(i * 12);
-          ctx.stroke();
+function encounterSequence() {
+  let start = 3, kind = 'blue', direction = 1, offset = 2.1;
+  const queue = ['binary','red','white'];
+  function trigger(name, now) {
+    start = now;
+    kind = name;
+    direction = Math.random() < .5 ? -1 : 1;
+    offset = Math.PI - direction*(.7+Math.random()*.75);
+  }
+  return {trigger, sample(now) {
+    if (now < start) return null;
+    if (now-start >= encounters[kind].seconds) {
+      if (!queue.length) {
+        const remaining = Object.keys(encounters);
+        while (remaining.length) {
+          const index = Math.floor(Math.random()*remaining.length);
+          queue.push(remaining.splice(index,1)[0]);
         }
-        ctx.restore();
       }
+      if (queue[0] === kind && queue.length>1) queue.reverse();
+      trigger(queue.shift(),now+10+Math.random()*17);
+      return null;
     }
-    ctx.restore();
-  }
-
-  function draw() {
-    const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h || !ctx) return;
-    const ratio = Math.min(devicePixelRatio, 1.6);
-    if (canvas.width !== Math.round(w*ratio) || canvas.height !== Math.round(h*ratio)) {
-      canvas.width = Math.round(w*ratio);
-      canvas.height = Math.round(h*ratio);
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    }
-    ctx.clearRect(0, 0, w, h);
-    pan += (target - pan) * .07;
-    for (const [x,y,z] of stars) {
-      ctx.globalAlpha = .55 + .4*Math.sin(time * (z+.4) + x*80);
-      disc(((x + time*.002*z) % 1)*w + pan*z*7, y*h, z*1.15+.23, night ? '#e0faff' : '#ffffff');
-    }
-    ctx.globalAlpha = 1;
-    planet(w*.67 + pan*8, h*(.375 + .025*Math.sin(time*.65)), Math.min(h*.24,w*.137));
-
-    const cols = Math.ceil(w / 13);
-    const sky = night ? [12,21,51] : [234,242,255];
-    const tint = night ? [118,174,255] : [46,87,181];
-    for (let row = 0; row < 38; row++) {
-      const depth = 4.8 - row*.104;
-      const scale = 1 / depth;
-      const light = row / 38;
-      const ridge = new Path2D();
-      const points = [];
-      for (let col = -cols; col <= cols; col++) {
-        const x = col * 3 / cols;
-        const u = w*(.5 + (x - pan*.04)*scale);
-        if (u < -w*.1 || u > w*1.1) continue;
-        const height = .28*Math.sin(x*4 + depth*1.5 + time*.42)
-          + .18*Math.sin(x*7 - depth*2 + time*.57) + .07*Math.cos(13*x + depth*4 - time*.51);
-        const v = h*(.46 + (.83+height)*scale);
-        ridge.lineTo(u, v);
-        points.push([u,v]);
-      }
-      const surface = new Path2D(ridge);
-      surface.lineTo(w*1.2,h*2);
-      surface.lineTo(-w*.2,h*2);
-      const color = sky.map((base,i) => Math.round(base + (tint[i]-base)*(.12 + .36*light)));
-      ctx.fillStyle = 'rgb(' + color.join(',') + ')';
-      ctx.fill(surface);
-      ctx.strokeStyle = night ? 'rgba(135,222,255,'+(.22+.48*light)+')' : 'rgba(64,97,196,'+(.18+.34*light)+')';
-      ctx.lineWidth = .75;
-      ctx.stroke(ridge);
-      if (row % 3 === 0) for (const [u,v] of points) disc(u,v,.45+light,night ? '#a1f4ff' : '#fff');
-    }
-  }
-
-  function tick(now) {
-    if (now - last >= 1000/30) {
-      time += Math.min(.08, (now-last)/1000);
-      last = now;
-      draw();
-    }
-    frame = requestAnimationFrame(tick);
-  }
-  function refresh() {
-    cancelAnimationFrame(frame);
-    document.documentElement.classList.toggle('still', !motion.checked);
-    if (!canvas.isConnected || !visible || document.hidden || document.querySelector('dialog[open]')) return;
-    draw();
-    if (motion.checked) frame = requestAnimationFrame(tick);
-  }
-  const observer = new IntersectionObserver(entries => {
-    visible = entries.at(-1).isIntersecting;
-    refresh();
-  });
-  new ResizeObserver(refresh).observe(canvas);
-  document.addEventListener('visibilitychange', refresh);
-  document.addEventListener('pointermove', event => {
-    if (visible && motion.checked) target = event.clientX/innerWidth*2 - 1;
-  }, {passive:true});
-  motion.checked = !reducedMotion.matches;
-  reducedMotion.addEventListener('change', () => {
-    motion.checked = !reducedMotion.matches;
-    refresh();
-  });
-  motion.addEventListener('change', refresh);
-  return {refresh, mount(theme, cover) {
-    observer.disconnect();
-    visible = false;
-    canvas.remove();
-    if (ctx && cover && (theme === 'orbit' || theme === 'dawn')) {
-      night = theme === 'orbit';
-      cover.prepend(canvas);
-      observer.observe(canvas);
-    }
-    refresh();
+    return encounterAt(kind,now-start,direction,offset);
   }};
 }
 
@@ -196,6 +104,22 @@ function createAmbience(control, player) {
     drone(abyss,87.31,.065,22,.125);
     drone(abyss,130.81,.047,9,.031);
     drone(abyss,185,.023,11,.052);
+    // A rising chirp follows orbital acceleration, then decays into a low rumble.
+    const chirp = context.createOscillator(), rumble = context.createOscillator();
+    const tone = context.createGain(), bass = context.createGain(), position = context.createStereoPanner();
+    tone.gain.value = bass.gain.value = 0;
+    chirp.connect(tone).connect(position).connect(abyss);
+    rumble.connect(bass).connect(abyss);
+    chirp.start();
+    rumble.start();
+    sync.encounter = event => {
+      const now = context.currentTime;
+      chirp.frequency.setTargetAtTime(event?.pitch ?? 60,now,.09);
+      tone.gain.setTargetAtTime(event ? event.fade*(event.binary ? .1 : .055) : 0,now,.16);
+      position.pan.setTargetAtTime(Math.tanh((event?.x ?? 0)*.5),now,.1);
+      rumble.frequency.setTargetAtTime(78-45*(event?.shock ?? 0),now,.15);
+      bass.gain.setTargetAtTime((event?.burst ?? 0)*.23,now,.16);
+    };
     const noise = context.createBuffer(2,context.sampleRate*6,context.sampleRate);
     for (let i=0; i<2; i++) {
       const data = noise.getChannelData(i);
@@ -278,7 +202,9 @@ function createAmbience(control, player) {
 }
 
 // Keep the scene alive across course changes, independently of the scrolling panes.
-function createEclipse(motion) {
+function createEclipse(motion, reducedMotion, audio) {
+  const sequence = encounterSequence();
+  const picker = document.getElementById('encounter');
   const root = document.documentElement;
   const tools = document.querySelector('.scene-tools');
   const view = document.getElementById('scene-view');
@@ -307,8 +233,12 @@ function createEclipse(motion) {
   function draw() {
     x += (dx-x)*.06;
     y += (dy-y)*.06;
-    renderer.draw(time, cx+radius*x*.105, cy+radius*y*.075,
-      radius*(1+.018*Math.sin(time*.52)),x,y);
+    const event = sequence.sample(time);
+    const size = radius*(1+.018*Math.sin(time*.52))*(event?.zoom ?? 1);
+    const px = cx+radius*x*.105 - (event ? size*event.pull*event.x : 0);
+    const py = cy+radius*y*.075 + (event ? size*event.pull*event.y : 0);
+    renderer.draw(time,px,py,size,x,y,event);
+    audio?.encounter?.(motion.checked ? event : null);
   }
   function tick(now) {
     const elapsed = now-last;
@@ -325,7 +255,10 @@ function createEclipse(motion) {
   }
   function refresh() {
     cancelAnimationFrame(frame);
-    if (!renderer || document.hidden || document.querySelector('dialog[open]')) return;
+    if (!renderer || document.hidden || document.querySelector('dialog[open]')) {
+      audio?.encounter?.(null);
+      return;
+    }
     draw();
     last = performance.now();
     if (motion.checked) frame = requestAnimationFrame(tick);
@@ -343,10 +276,24 @@ function createEclipse(motion) {
     if (!tools.hidden && event.key === 'Escape') immersive(false);
   });
   function labels() {
+    root.classList.toggle('still', !motion.checked);
     motionButton.textContent = motion.checked ? 'Pause' : 'Play';
     soundButton.textContent = sound.checked ? 'Sound on' : 'Sound off';
     soundButton.setAttribute('aria-pressed',String(sound.checked));
   }
+  motion.checked = !reducedMotion.matches;
+  reducedMotion.addEventListener('change', () => {
+    motion.checked = !reducedMotion.matches;
+    labels();
+    refresh();
+  });
+  picker?.addEventListener('change', () => {
+    if (!picker.value) return;
+    sequence.trigger(picker.value,time);
+    picker.selectedIndex = 0;
+    if (!motion.checked) motion.click();
+    refresh();
+  });
   soundButton.addEventListener('click', () => sound.click());
   motionButton.addEventListener('click', () => motion.click());
   sound.addEventListener('change',labels);
@@ -365,6 +312,7 @@ function createEclipse(motion) {
     if (active === Boolean(canvas)) return;
     if (!active) {
       cancelAnimationFrame(frame);
+      audio?.encounter?.(null);
       renderer?.dispose();
       renderer = null;
       size.unobserve(canvas);
@@ -399,7 +347,7 @@ function createEclipse(motion) {
 function eclipseFallback(canvas) {
   const ctx = canvas.getContext('2d');
   const stars = Array.from({length:1200}, () => [Math.random(),Math.random(),Math.random()]);
-  return {reduce(){}, dispose(){}, draw(t,x,y,r) {
+  return {reduce(){}, dispose(){}, draw(t,x,y,r,panX,panY,event) {
     if (canvas.width !== canvas.clientWidth || canvas.height !== canvas.clientHeight) {
       canvas.width = canvas.clientWidth;
       canvas.height = canvas.clientHeight;
@@ -434,6 +382,41 @@ function eclipseFallback(canvas) {
         ctx.ellipse(0,0,a*r,r*(i ? a*.16 : 1+n*.003),0,i ? 0 : Math.PI,i ? Math.PI : Math.PI*2);
         ctx.stroke();
       }
+    }
+    ctx.restore();
+    if (!event) return;
+    const {color,fade,binary,angle,stretch,direction,burst,shock} = event;
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(r,-r);
+    ctx.strokeStyle = 'rgb(' + color.map(c => Math.round(c*255)).join(',') + ')';
+    ctx.globalAlpha = burst*.65;
+    ctx.lineWidth = .04;
+    ctx.beginPath();
+    ctx.arc(0,0,1+shock*5,0,Math.PI*2);
+    ctx.stroke();
+    ctx.globalAlpha = fade;
+    if (!binary) {
+      ctx.beginPath();
+      for (let i=0; i<120; i++) {
+        const a = angle-direction*stretch*i*.035;
+        const d = Math.hypot(event.x,event.y)+stretch*i*.008;
+        ctx.lineTo(Math.cos(a)*d,Math.sin(a)*d);
+      }
+      ctx.stroke();
+    }
+    ctx.translate(event.x,event.y);
+    ctx.shadowColor = ctx.strokeStyle;
+    ctx.shadowBlur = 17;
+    ctx.fillStyle = binary ? '#000' : '#fff';
+    ctx.beginPath();
+    ctx.arc(0,0,event.size*(1-.72*stretch),0,Math.PI*2);
+    ctx.fill();
+    ctx.stroke();
+    if (binary) {
+      ctx.beginPath();
+      ctx.ellipse(0,0,event.size*2,event.size*.23,-.3,0,Math.PI*2);
+      ctx.stroke();
     }
     ctx.restore();
   }};

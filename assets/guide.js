@@ -35,11 +35,9 @@ const programTitles = {ml:'Machine Learning Specialization', project:'Project ch
   dl:'Deep Learning Specialization', fast:'fast.ai', mit:'MIT 6.S191'};
 const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const sky = window.createSky?.(byId('motion'), reducedMotion);
 const syncAmbience = window.createAmbience?.(byId('ambient'), player);
-const universe = byId('scene-view') && window.createEclipse?.(byId('motion'));
+const universe = byId('scene-view') && window.createEclipse?.(byId('motion'), reducedMotion, syncAmbience);
 const dialogs = new MutationObserver(() => {
-  sky?.refresh();
   universe?.refresh();
   syncAmbience?.();
 });
@@ -138,7 +136,6 @@ function applyTheme(preference = theme) {
   document.documentElement.dataset.theme = theme === 'system' ? (systemDark.matches ? 'dark' : 'light') : theme;
   universe?.select(theme === 'eclipse');
   syncAmbience?.();
-  sky?.mount(document.documentElement.dataset.theme, content.querySelector('.cover'));
 }
 
 function sidebarLimit() {
@@ -966,7 +963,6 @@ function renderWeek(week, focusItem) {
   const cover = heading(section.title + period + tier, info.title, '', links);
   cover.classList.add('cover');
   content.append(cover);
-  sky?.mount(document.documentElement.dataset.theme, cover);
   const list = el('div');
   list.id = 'week-lessons';
   if (canSave && week.steps.length) {
@@ -1119,7 +1115,6 @@ async function renderProgress(generation) {
   const cover = heading('Study history', 'Progress');
   cover.classList.add('cover');
   content.append(cover);
-  sky?.mount(document.documentElement.dataset.theme, cover);
 
   const overview = topic('Overall progress');
   const summary = el('div', undefined, 'progress-summary');
@@ -1358,7 +1353,6 @@ async function render({move = false, preserveMobile = false, resume} = {}) {
     if ((move || resume || !activeWeek) && !preserveMobile) openBranch(week.section);
     target = activeItem;
   }
-  sky?.mount(null);
   content.replaceChildren();
   markNavigation(studyView ? week : null, page);
   try {
