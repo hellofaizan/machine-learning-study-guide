@@ -34,7 +34,7 @@
   --motion: 170ms;
   --ease-out: cubic-bezier(.2,.7,.25,1);
 }
-:root:is([data-theme="dark"], [data-theme="midnight"], [data-theme="aubergine"]) {
+:root:is([data-theme="dark"], [data-theme="midnight"], [data-theme="aubergine"], [data-theme="glossy"]) {
   color-scheme: dark;
   --warning-ink: #f5d89f;
   --warning-surface: #453521;
@@ -111,6 +111,62 @@
   --header-glow: #744e907a;
   --primary: #67478b;
   --primary-hover: #76539a;
+}
+:root[data-theme="glacier"] {
+  --paper: #eaf3f8;
+  --card: #fbfdff;
+  --ink: #173349;
+  --muted: #466279;
+  --line: #cedfea;
+  --accent: #0d5b77;
+  --visited: #674985;
+  --deep: #163f56;
+  --soft: #deedf5;
+  --side: #e0edf6;
+  --page-glow: #f5fcfe;
+  --header-start: #15374b;
+  --header-end: #265978;
+  --header-glow: #558fae7a;
+  --primary: #196681;
+  --primary-hover: #104c63;
+}
+:root[data-theme="blush"] {
+  --paper: #f9eff0;
+  --card: #fffafa;
+  --ink: #412831;
+  --muted: #75525e;
+  --line: #ead4da;
+  --accent: #8a3157;
+  --visited: #6f4f86;
+  --deep: #602a41;
+  --soft: #f7e3e9;
+  --side: #f1dce5;
+  --page-glow: #fff5ed;
+  --header-start: #432b3c;
+  --header-end: #774259;
+  --header-glow: #ab667d80;
+  --primary: #93395e;
+  --primary-hover: #702747;
+}
+:root[data-theme="glossy"] {
+  --paper: #131326;
+  --card: #202039;
+  --ink: #f4f1ff;
+  --muted: #c0bcdb;
+  --line: #414261;
+  --accent: #a9ddff;
+  --visited: #e5bafe;
+  --deep: #ded9ff;
+  --soft: #303256;
+  --side: #242442;
+  --page-glow: #3d3967;
+  --header-start: #231d3c;
+  --header-end: #304b76;
+  --header-glow: #6f71b482;
+  --primary: #5356a8;
+  --primary-hover: #434694;
+  --sheen: linear-gradient(150deg, #e3e0ff2b, #b6c7ff08 40%, transparent 65%);
+  --surface-edge: inset 0 1px #eff3ff26, 0 6px 18px #08091630;
 }
 * { box-sizing: border-box; }
 body {
@@ -505,6 +561,13 @@ a.progress-course-link:hover { background: var(--soft); color: var(--accent); }
 [data-theme-choice="sepia"] { --sample-a: #fbf0d6; --sample-b: #b18156; }
 [data-theme-choice="midnight"] { --sample-a: #172539; --sample-b: #6495d1; }
 [data-theme-choice="aubergine"] { --sample-a: #2e2040; --sample-b: #aa81c2; }
+[data-theme-choice="glacier"] { --sample-a: #eaf3f8; --sample-b: #4e95b5; }
+[data-theme-choice="blush"] { --sample-a: #f9eff0; --sample-b: #af5f83; }
+[data-theme-choice="glossy"] { --sample-a: #383052; --sample-b: #a9ddff; }
+[data-theme-choice="glossy"]::before {
+  background-image: linear-gradient(155deg, #ffffffa0, transparent 42%),
+                    linear-gradient(135deg, var(--sample-a) 50%, var(--sample-b) 50%);
+}
 .searchbar {
   position: absolute; z-index: 5; top: calc(100% + .45rem); right: clamp(1rem, 3vw, 2.5rem);
   display: flex; align-items: center; gap: .5rem; width: min(41rem, calc(100vw - 2rem));
@@ -568,24 +631,35 @@ a.progress-course-link:hover { background: var(--soft); color: var(--accent); }
   grid-area: progress; display: flex; align-items: center; justify-content: end; gap: .65rem;
   color: var(--muted); font-size: .74rem; font-weight: 640; white-space: nowrap;
 }
-.header-progress span { display: flex; gap: .29rem; align-items: baseline; }
-.header-progress span + span { border-inline-start: 1px solid var(--line); padding-inline-start: .65rem; }
+.header-metric {
+  display: inline-flex; align-items: center; gap: .35rem;
+  padding: .23rem .48rem; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--paper);
+}
+.header-metric .icon { width: .91rem; height: .91rem; }
+.header-metric:first-child .icon { color: var(--accent); }
 .header-progress strong { color: var(--ink); font-size: .94rem; font-variant-numeric: tabular-nums; }
 #header-today { color: var(--accent); }
-@media (max-width: 860px) {
+@media (max-width: 1120px) {
   .header-inner { grid-template-columns: 1fr auto; grid-template-areas: "brand tools" "pages progress"; }
 }
-@media (max-width: 430px) {
+@media (max-width: 620px) {
   .header-inner { padding-inline: .7rem; gap: .55rem .45rem; }
   .header-progress { gap: .37rem; font-size: .68rem; }
-  .header-progress span + span { padding-inline-start: .37rem; }
+  .header-metric { padding-inline: .32rem; gap: .26rem; }
   .header-progress strong { font-size: .81rem; }
   .guide-nav a { padding-inline: .46rem; font-size: .76rem; }
   .guide-nav a .icon, #search-toggle span, #search-toggle kbd, .theme-control .chevron { display: none; }
+  .theme-control { position: static; }
+  .theme-panel { inset-inline-end: .7rem; width: min(16.5rem, calc(100% - 1.4rem)); }
+  .toolbar-button { gap: .32rem; padding-inline: .46rem; }
 }
-@media (max-width: 350px) {
-  .header-inner { grid-template-areas: "brand tools" "pages pages" "progress progress"; }
-  .header-progress { justify-content: start; }
+@media (max-width: 420px) {
+  .header-inner {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "brand brand" "pages progress" "tools tools";
+  }
+  .header-tools { justify-self: start; }
 }
 
 .coverage-row small { display: block; color: var(--muted); font-size: .8rem; }
@@ -705,3 +779,22 @@ a.progress-course-link:hover { background: var(--soft); color: var(--accent); }
 .markdown-body .task-list-item { list-style: none; }
 .markdown-body math[display="block"] { display: block; margin: .75em auto; }
 .markdown-body section:has(math[display="block"]) { max-width: 100%; overflow-x: auto; }
+
+/* Reflected highlights on Glossy's dark surfaces. */
+:root[data-theme="glossy"] body {
+  background: radial-gradient(ellipse at 75% 0%, #43366e, transparent 58%),
+              radial-gradient(ellipse at 4% 0%, #254761, transparent 56%), var(--paper);
+}
+:root[data-theme="glossy"] :is(body > header, .topic, .theme-panel, .nav-program > .nav-node) {
+  background-image: var(--sheen);
+  box-shadow: var(--surface-edge);
+}
+:root[data-theme="glossy"] :is(.toolbar-button, .header-metric, .actions .primary, .completion-bar:not([data-empty])) {
+  background-image: linear-gradient(160deg, #ffffff32, #ffffff07 50%, transparent 54%);
+  box-shadow: inset 0 1px #ffffff26;
+}
+:root[data-theme="glossy"] .actions .primary { background-color: var(--primary); }
+:root[data-theme="glossy"] .actions .primary:hover { background-color: var(--primary-hover); }
+:root[data-theme="glossy"] .completion-bar:not([data-empty]) {
+  background-image: linear-gradient(175deg, #ffffff70, transparent 40%), linear-gradient(var(--accent), #6967b7);
+}

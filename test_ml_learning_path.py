@@ -501,12 +501,12 @@ class HTTPTests(unittest.TestCase):
     def test_theme_saves_and_is_visible_on_later_requests(self):
         self.assertEqual(self.request("theme/dark", "POST")[0], 403)
         origin = {"Origin": self.origin}
-        for theme in ("system", "light", "dark", "sepia", "midnight", "aubergine"):
+        for theme in ("system", "light", "dark", "sepia", "midnight", "aubergine", "glacier", "blush", "glossy"):
             with self.subTest(theme=theme):
                 self.assertEqual(self.request(f"theme/{theme}", "POST", origin)[0], 200)
                 self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], theme)
         self.assertEqual(self.request("theme/unknown", "POST", origin)[0], 404)
-        self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], "aubergine")
+        self.assertEqual(json.loads(self.request("library")[2])["resume"]["theme"], "glossy")
 
     def test_exercise_index_can_be_deferred_without_changing_registered_ids(self):
         exercise = self.root / guide.MIT_DIR / "exercise"
