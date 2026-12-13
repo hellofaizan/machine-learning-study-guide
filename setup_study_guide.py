@@ -52,6 +52,7 @@ def install_notebook():
             subprocess.run([uv, "venv", "--allow-existing", "--python", "3.12", NOTEBOOK_ENV], check=True)
         subprocess.run(
             [uv, "pip", "install", "--python", python, "--torch-backend", "cpu",
+             "--build-constraints", Path(__file__).with_name("notebook-build-constraints.txt"),
              "-r", Path(__file__).with_name("notebook-requirements.txt")],
             check=True,
         )

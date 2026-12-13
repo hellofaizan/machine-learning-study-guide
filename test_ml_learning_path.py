@@ -193,8 +193,8 @@ class RangeTests(unittest.TestCase):
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(TemporaryDirectory())
-        self.root = Path(temp)
-        self.enterContext(patch.dict(os.environ, XDG_STATE_HOME=temp))
+        self.root = Path(temp).resolve()
+        self.enterContext(patch.dict(os.environ, XDG_STATE_HOME=str(self.root)))
         self.library = guide.Library(self.root)
         for name, data in {
             "video with spaces.mp4": b"0123456789",

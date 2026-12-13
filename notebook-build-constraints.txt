@@ -1,0 +1,2 @@
+# The MIT lab package imports pkg_resources during its isolated build.
+setuptools<82
