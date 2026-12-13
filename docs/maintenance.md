@@ -14,6 +14,7 @@
 | `assets/guide.js` | Navigation, filters, progress view, player, and study position |
 | `assets/completion-chart.js` | Date ranges, monthly aggregation, and the completion chart |
 | `assets/sky.js` | Eclipse event timeline, Canvas fallback, and synthesized sound |
+| `assets/fleet.js` | On-demand Three.js flyby models and moving parts |
 | `assets/drifters.js` | Perspective pass for orbital rubble, wreckage and the void jellyfish |
 | `assets/eclipse.js` | Three.js scene, lensing shader and particle system |
 | `assets/guide.css` | Layout, typography, course meters, and responsive styles |
@@ -40,6 +41,7 @@ The browser gets the catalog and stored flags from `GET library`. On launch, an 
 
 ## Verification
 
+- Run `node --test test_eclipse.cjs` to check flyby sequencing, timing and audio envelopes.
 - Run the Python suite and `node --check` on changed browser scripts.
 - Test with an isolated `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` so test checkmarks and activity cannot affect your own data.
 - From a browser, check filtering across more than one course and subsection. Open a lesson, seek, close it, stop the server, and confirm that playback, visited color, and the lesson scroll position survive the restart.

@@ -80,7 +80,7 @@ ML_OPTIONAL_LABS = {
 }
 ML_LAB_ARCHIVE = "https://github.com/mohadeseh-ghafoori/Coursera-Machine-Learning-Specialization"
 ASSETS = {
-    "assets/drifters.js", "assets/eclipse.js", "assets/three/three.core.min.js", "assets/three/three.module.min.js",
+    "assets/fleet.js", "assets/drifters.js", "assets/eclipse.js", "assets/three/three.core.min.js", "assets/three/three.module.min.js",
     "assets/sky.js", "assets/ridge.webp", "assets/guide.css", "assets/guide.js", "assets/completion-chart.js", "assets/fonts/adwaita-sans.woff2", "assets/guide-icon.svg",
     "assets/plyr/plyr.css", "assets/plyr/plyr.min.js",
     "assets/plyr/plyr.svg", "assets/plyr/blank.mp4",

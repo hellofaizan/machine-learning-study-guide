@@ -1,6 +1,8 @@
 // Foreground objects use a separate perspective pass, in camera space.
 import * as THREE from './three/three.module.min.js';
 
+import {buildFlyby} from './fleet.js';
+
 const tau = 2*Math.PI;
 
 // The bell and arms share a pulse. Contraction travels down the arms with a lag.
@@ -179,6 +181,9 @@ export function createForeground() {
   const world=new THREE.Scene();
   const clock={value:0};
   const alien=leviathan(clock), wreck=wreckage();
+  const visitors = new Map([['leviathan',alien],['wreck',wreck]]);
+  let current;
+  alien.visible = wreck.visible = false;
   const sun=new THREE.DirectionalLight(0xff9b59,4.8);
   sun.position.set(3,2,-2);
   const fill=new THREE.DirectionalLight(0x9cbcff,1.25);
@@ -211,22 +216,36 @@ export function createForeground() {
         field.setMatrixAt(i,obj.matrix);
       });
       field.instanceMatrix.needsUpdate=true;
-      alien.visible=event?.visitor==='leviathan';
-      wreck.visible=event?.visitor==='wreck';
-      if (alien.visible || wreck.visible) {
-        const u=event.phase, sign=event.direction, close=Math.sin(Math.PI*u);
-        const z=alien.visible ? 7.5-5.25*close : 6-4.14*close;
-        const visitor=alien.visible ? alien : wreck;
-        const pass=u*2-1;
+      const key=event?.visitor;
+      if (current !== key) {
+        if (current) visitors.get(current).visible=false;
+        current=key;
+        if (key && !visitors.has(key)) {
+          const model=buildFlyby(key);
+          visitors.set(key,model);
+          world.add(model);
+        }
+        if (key) visitors.get(key).visible=true;
+      }
+      if (key) {
+        const {phase:u,direction:sign,height,roll,spin,depth,age}=event;
+        const close=Math.sin(Math.PI*u), pass=u*2-1;
+        const z=(alien.visible ? 7.5-5.25*close : 6-4.14*close)*depth;
+        const visitor=visitors.get(key);
         const travel=pass*(z*half*aspect+(alien.visible ? 3+3*pass*pass : 1.7));
-        visitor.position.set(sign*travel+.12*x, (alien.visible ? .11 : -.18)+.15*Math.sin(t*.34)+.1*y,-z);
+        visitor.position.set(sign*travel+.12*x,height*z*half+.1*y,-z);
         if (alien.visible) {
           alien.scale.x=sign;
-          alien.rotation.set(-.28+.12*Math.sin(.42*t),.22*Math.sin(.36*t),-sign*.75);
+          alien.rotation.set(-.28+.12*Math.sin(.42*t),.22*Math.sin(.36*t),-sign*(.75+.09*roll));
+        } else if (key==='swarm') {
+          visitor.scale.set(sign*.85,.85,.85);
+          visitor.rotation.set(.56+.14*Math.sin(age),.22*spin,height*.52);
         } else {
-          wreck.rotation.set(.42+pass*2.7,.45+pass*3.9,-.61+pass*2.4);
-          wreck.scale.setScalar(.47+.21*close);
+          const size=key==='wreck' ? .47+.21*close : .46+.15*close;
+          visitor.rotation.set(.42+pass*2.7*spin,.45+pass*3.9*spin+.18*roll,roll+pass*2.4*spin);
+          visitor.scale.setScalar(size);
         }
+        visitor.userData.animate?.(age*spin+roll);
       }
       renderer.autoClear=false;
       renderer.clearDepth();

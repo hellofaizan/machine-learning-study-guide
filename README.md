@@ -59,7 +59,9 @@ MLP opens in your browser. Keep the terminal open while studying and press **Ctr
 
 Choose **Eclipse** under **Live 3D** for a black hole behind the whole study desk. The expand button next to Search hides the interface. Press Escape or **Back to study** to return. Ambient sound is optional and pauses during lectures.
 
-Major encounters are separated by 2½–5 minutes of animation. Silent shuttle wreckage and fragments drift by in between. In scene view, **Start event** lets you summon the giant void jellyfish, shuttle wreckage, a blue giant, a red giant, a white dwarf or a black hole merger. Starting an event resumes animation. The trajectories and sounds are cinematic interpretations.
+Major encounters are separated by 2½–5 minutes of animation. Between them, 13 smaller flybys play in shuffled order. Each pass varies in direction, depth, speed and spin. With ambient sound enabled, each object has a subtle tone that follows its movement and fades with distance.
+
+In scene view, choose **Start event** to summon a flyby, a giant void jellyfish, a stellar disruption or a black hole merger. Starting an event resumes animation. The trajectories and sounds are cinematic interpretations.
 
 ![Eclipse showing a glowing accretion disk behind the lesson list](docs/screenshots/eclipse.png)
 

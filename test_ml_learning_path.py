@@ -248,6 +248,7 @@ class HTTPTests(unittest.TestCase):
                             ("assets/fonts/adwaita-sans.woff2", "font/woff2"),
                             ("assets/eclipse.js", "javascript"),
                             ("assets/drifters.js", "javascript"),
+                            ("assets/fleet.js", "javascript"),
                             ("assets/three/three.core.min.js", "javascript"),
                             ("assets/three/three.module.min.js", "javascript"),
                             ("assets/sky.js", "javascript"),

@@ -3,23 +3,44 @@
 // A shared timeline drives both renderers and the soundscape. Distances are
 // in shadow radii. These are cinematic trajectories, not a relativity solver.
 const encounters = {
-  leviathan: {seconds:38},
-  wreck: {seconds:21},
+  leviathan: {seconds:38, voice:[63,1.49,.12]},
+  // Each pass has a natural duration, fundamental, overtone ratio and pulse rate.
+  wreck:   {seconds:21, label:'Shuttle wreckage', voice:[86,2.04,.7]},
+  ring:    {seconds:29, label:'Fractured habitat', voice:[56,2.53,.22]},
+  dish:    {seconds:19, label:'Relay dish', voice:[151,2.98,1.25]},
+  scope:   {seconds:22, label:'Drifting telescope', voice:[103,1.52,.41]},
+  cargo:   {seconds:18, label:'Scattered cargo', voice:[82,3.12,.8]},
+  tank:    {seconds:17, label:'Venting tank', voice:[69,1.09,.3]},
+  sail:    {seconds:26, label:'Torn solar sail', voice:[139,1.5,.17]},
+  truss:   {seconds:23, label:'Station truss', voice:[74,3.34,.57]},
+  capsule: {seconds:20, label:'Escape capsule', voice:[116,2.01,.92]},
+  probe:   {seconds:19, label:'Survey probe', voice:[173,1.33,1.45]},
+  gyro:    {seconds:22, label:'Gyroscope', voice:[95,2.02,1.12]},
+  geode:   {seconds:25, label:'Crystal asteroid', voice:[211,1.498,.27]},
+  swarm:   {seconds:24, label:'Lantern swarm', voice:[188,1.27,.62]},
   blue:   {color:[.16,.57,1], size:.23, seconds:13, pitch:168},
   red:    {color:[1,.12,.035], size:.36, seconds:16, pitch:92},
   white:  {color:[.68,.81,1], size:.115, seconds:10, pitch:260},
   binary: {color:[.25,.67,1], size:.51, seconds:21, pitch:52}
 };
 
-function encounterAt(kind, age, direction, offset) {
+function encounterAt(kind, age, direction, offset, flight) {
   const spec = encounters[kind];
   const u = Math.max(0,Math.min(1,age/spec.seconds));
   const smooth = (a,b) => {
     const f = Math.min(1,Math.max(0,(u-a)/(b-a)));
     return f*f*(3-2*f);
   };
-  if (kind === 'leviathan' || kind === 'wreck') {
-    return {visitor:kind, phase:u, direction};
+  if (spec.voice) {
+    const {roll,spin,bank,curve,depth,pace} = flight ??
+      {roll:0,spin:1,bank:0,curve:.25,depth:1,pace:1};
+    // The audio and both renderers use the same path and approach envelope.
+    const phase = u + .055*curve*Math.sin(2*Math.PI*u);
+    const pass = 2*phase-1;
+    const height = bank + curve*Math.sin(pass*3.14)*.4 + .1*Math.sin(age*.4+roll);
+    const proximity = Math.sin(Math.PI*phase)**4 / depth;
+    return {visitor:kind, phase, direction, height, roll, spin, depth, pace, proximity,
+      pan:direction*Math.tanh(pass*3.6), voice:spec.voice, age};
   }
   const binary = kind === 'binary';
   const approach = Math.min(1,u/.76);
@@ -39,39 +60,49 @@ function encounterAt(kind, age, direction, offset) {
     pitch:spec.pitch*(1+(binary ? 5 : 1.4)*approach**5)*(1-.76*smooth(.73,.91))};
 }
 
+// Shuffle without replacement and avoid a repeat across bag boundaries.
+function shuffledPasses(names) {
+  let bag = [], previous;
+  return () => {
+    if (!bag.length) {
+      bag = [...names];
+      for (let i=bag.length-1; i>0; i--) {
+        const j = Math.floor(Math.random()*(i+1));
+        [bag[i],bag[j]] = [bag[j],bag[i]];
+      }
+      if (bag.at(-1) === previous) bag.reverse();
+    }
+    previous = bag.pop();
+    return previous;
+  };
+}
+
+const flybys = Object.keys(encounters).filter(key => encounters[key].label);
 function encounterSequence() {
-  // Large encounters and quiet foreground passes have separate clocks.
+  const nextDrift = shuffledPasses(flybys);
+  const nextMajor = shuffledPasses(Object.keys(encounters).filter(key => !encounters[key].label));
   const quiet = () => 150+Math.random()*150;
-  let major = quiet(), drift = 12+Math.random()*18;
-  let start, kind, last, direction, offset;
-  const queue = [];
+  let major = quiet(), drift = 8+Math.random()*10;
+  let start, kind, direction, offset, flight;
+  const signed = () => Math.random()*2-1;
   function trigger(name, now) {
     start = now;
     kind = name;
-    direction = Math.random() < .5 ? -1 : 1;
+    direction = Math.sign(signed()) || 1;
     offset = Math.PI - direction*(.7+Math.random()*.75);
+    flight = {roll:signed()*Math.PI,spin:(Math.random()<.5?-1:1)*(.48+Math.random()),
+      bank:signed()*.47,curve:signed(),depth:.86+Math.random()*.51,
+      pace:encounters[name].voice ? .86+Math.random()*.32 : 1};
   }
   return {trigger, sample(now) {
-    if (kind && now-start >= encounters[kind].seconds) {
-      if (kind !== 'wreck') {
-        major = now+quiet();
-        last = kind;
-      }
-      drift = now+65+Math.random()*55;
+    if (kind && (now-start)*flight.pace >= encounters[kind].seconds) {
+      if (!encounters[kind].label) major = now+quiet();
+      drift = now+18+Math.random()*27;
       kind = null;
     }
-    if (!kind && now >= major) {
-      if (!queue.length) {
-        const remaining = Object.keys(encounters).filter(key => key !== 'wreck');
-        while (remaining.length) {
-          queue.push(remaining.splice(Math.floor(Math.random()*remaining.length),1)[0]);
-        }
-      }
-      if (queue[0] === last && queue.length>1) queue.reverse();
-      trigger(queue.shift(),now);
-    }
-    if (!kind && now >= drift && major-now > encounters.wreck.seconds+15) trigger('wreck',now);
-    return kind ? encounterAt(kind,now-start,direction,offset) : null;
+    if (!kind && now >= major) trigger(nextMajor(),now);
+    if (!kind && now >= drift && major-now > 38) trigger(nextDrift(),now);
+    return kind ? encounterAt(kind,(now-start)*flight.pace,direction,offset,flight) : null;
   }};
 }
 
@@ -126,7 +157,31 @@ function createAmbience(control, player) {
     rumble.connect(bass).connect(abyss);
     chirp.start();
     rumble.start();
-    sync.encounter = event => {
+    // Continuous tones glide into each pass instead of restarting on a trigger.
+    const hum = context.createOscillator(), overtone = context.createOscillator();
+    const near = context.createGain(), harmonics = context.createGain();
+    const stereo = context.createStereoPanner(), lowpass = context.createBiquadFilter();
+    near.gain.value = 0;
+    harmonics.gain.value = .31;
+    hum.connect(near);
+    overtone.connect(harmonics).connect(near);
+    near.connect(lowpass).connect(stereo).connect(abyss);
+    hum.start();
+    overtone.start();
+    sync.encounter = encounter => {
+      const pass = encounter?.visitor ? encounter : null;
+      const event = pass ? null : encounter;
+      const at = context.currentTime;
+      if (pass) {
+        const [base, ratio, rate] = pass.voice;
+        const wave = Math.sin(pass.age*rate*6.283+pass.roll);
+        const hz = base*(1-.057*pass.pan*pass.direction*pass.pace+.008*wave);
+        hum.frequency.setTargetAtTime(hz,at,.12);
+        overtone.frequency.setTargetAtTime(hz*ratio,at,.15);
+        lowpass.frequency.setTargetAtTime(130+pass.proximity*690,at,.26);
+        stereo.pan.setTargetAtTime(pass.pan*.85,at,.17);
+        near.gain.setTargetAtTime(.049*pass.proximity*(.84+.16*wave),at,.25);
+      } else near.gain.setTargetAtTime(0,at,.35);
       const now = context.currentTime;
       chirp.frequency.setTargetAtTime(event?.pitch ?? 60,now,.09);
       tone.gain.setTargetAtTime(event ? event.fade*(event.binary ? .1 : .055) : 0,now,.16);
@@ -253,7 +308,7 @@ function createEclipse(motion, reducedMotion, audio) {
     const px = cx+radius*x*.105 - (event ? size*event.pull*event.x : 0);
     const py = cy+radius*y*.075 + (event ? size*event.pull*event.y : 0);
     renderer.draw(time,px,py,size,x,y,encounter);
-    audio?.encounter?.(motion.checked ? event : null);
+    audio?.encounter?.(motion.checked ? encounter : null);
   }
   function tick(now) {
     const elapsed = now-last;
@@ -302,10 +357,17 @@ function createEclipse(motion, reducedMotion, audio) {
     labels();
     refresh();
   });
+  if (picker) {
+    const group = document.createElement('optgroup');
+    group.label = 'Flybys';
+    for (const key of flybys) group.append(new Option(encounters[key].label,key));
+    picker.append(group);
+  }
   picker?.addEventListener('change', () => {
     if (!picker.value) return;
     // Skip the off-screen approach when the viewer explicitly summons a flyby.
-    const lead = picker.value === 'leviathan' ? 10 : picker.value === 'wreck' ? 3 : 0;
+    const spec = encounters[picker.value];
+    const lead = spec.voice ? spec.seconds*.22 : 0;
     sequence.trigger(picker.value,time-lead);
     picker.selectedIndex = 0;
     if (!motion.checked) motion.click();
@@ -361,15 +423,101 @@ function createEclipse(motion, reducedMotion, audio) {
   }};
 }
 
+// Compact Canvas silhouettes for the same catalog on non-WebGL devices.
+function drawSilhouette(ctx,e) {
+  const t=e.age*e.spin+e.roll;
+  const shape=(path,color='#566986')=>{
+    const p=new Path2D(path);
+    ctx.fillStyle=color;
+    ctx.fill(p);
+    ctx.stroke(p);
+  };
+  const ring=(x,y,w,h,a=0,arc=Math.PI*2)=>{
+    ctx.beginPath();
+    ctx.ellipse(x,y,w,h,a,0,arc);
+    ctx.stroke();
+  };
+  ctx.lineWidth=.026;
+  ctx.strokeStyle='#d9ebff';
+  ctx.rotate(e.visitor==='swarm'?0:e.roll+.21*t);
+  switch(e.visitor) {
+    case 'ring':
+      ctx.rotate(.3*t);
+      ctx.lineWidth=.115;
+      ring(0,0,.79,.63,0,5.2);
+      ctx.lineWidth=.035;
+      shape('M-.77 0H.77M0-.63V.63M-.52 .44L.52 -.44');
+      break;
+    case 'gyro':
+      for(let i=0;i<4;i++) {
+        ctx.strokeStyle=i%2?'#ffbc6a':'#b0edff';
+        ring(0,0,.92-i*.12,.05+.41*Math.abs(Math.sin(t*.48+i)),i+t*.29);
+      }
+      break;
+    case 'dish':
+      shape('M-.12 .73V.21H.12V.73Z M-.93 -.27Q0 .91 .93 -.27Q0 .02 -.93 -.27Z M-.75 -.24L0 -.82L.75 -.24');
+      break;
+    case 'scope':
+      shape('M-1 -.21H1V.21H-1Z','#243969');
+      shape('M-.24 -.8H.24V.8H-.24Z M-.24 -.8L-.65 -.95');
+      break;
+    case 'cargo':
+      for(let i=0;i<5;i++){
+        ctx.rotate(2.4);
+        const y=.53+.23*Math.sin(i+t*.42);
+        ctx.fillStyle=i%2?'#77503f':'#253553';
+        ctx.fillRect(-.22,y-.16,.44,.32);
+        ctx.strokeRect(-.22,y-.16,.44,.32);
+      }
+      break;
+    case 'tank':
+      shape('M-.32 -.45Q0 -.9 .32 -.45V.45Q0 .9 -.32 .45Z M-.32 -.35H.32M-.32 .35H.32','#8f4831');
+      for(let i=0;i<9;i++) ring(.09*Math.sin(t+i),-.7-(i/9+t*.4)%1*.35,.012,.012);
+      break;
+    case 'sail':
+      shape('M-1 0L0 -1L1 0L0 1V0Z M0 -1V0H1','#b98b4e');
+      break;
+    case 'truss':
+      shape('M-1 -.2H1V.2H-1Z M-1 .2L-.6 -.2L-.2 .2L.2 -.2L.6 .2L1 -.2 M0 -.2V-.64H.65V-.2','#172133');
+      break;
+    case 'capsule':
+      shape('M-.62 .6L-.26 -.61H.26L.62 .6Z M-.62 .49H.62','#929eaf');
+      ring(0,-.16,.12,.12);
+      break;
+    case 'probe':
+      for(let i=0;i<8;i++) {
+        ctx.rotate(Math.PI/4);
+        shape('M0 0H.91');
+        ring(.91,0,.035,.035);
+      }
+      shape('M-.3 -.3H.3V.3H-.3Z','#b37824');
+      break;
+    case 'geode':
+      for(let i=0;i<14;i++) {
+        ctx.rotate(2.4);
+        shape('M-.14 0L0 -.93L.14 0Z',i%2?'#384190':'#497f99');
+      }
+      break;
+    case 'swarm':
+      for(let i=0;i<8;i++) {
+        ctx.save();
+        ctx.translate(.62*Math.sin(i*4+.31*t),.62*Math.cos(i*2+.4*t));
+        ctx.scale(1,.68+.31*Math.sin(i+2.7*t));
+        shape('M-.4 0H0L-.11 -.23L.16 0L-.11 .23L0 0','#64d6df');
+        ctx.restore();
+      }
+  }
+}
+
 // Lower-cost silhouettes for the Canvas renderer on machines without WebGL.
 function drawVisitor(ctx,t,event) {
   const {phase,direction,visitor} = event;
   const jelly = visitor === 'leviathan';
   const w = ctx.canvas.width, h = ctx.canvas.height;
-  const size = Math.min(w*.43,h*.44)*(.42+.58*Math.sin(phase*Math.PI));
+  const size = Math.min(w*.43,h*.44)*(.42+.58*Math.sin(phase*Math.PI))/event.depth;
   const pass = 2*phase-1;
   ctx.save();
-  ctx.translate(w/2+direction*pass*(w/2+size*(jelly ? 4 : 2)),h*.48);
+  ctx.translate(w/2+direction*pass*(w/2+size*(jelly ? 4 : 2)),h*(.5-event.height*.5));
   ctx.scale(direction*size,size);
   if (jelly) {
     ctx.rotate(.78);
@@ -396,8 +544,10 @@ function drawVisitor(ctx,t,event) {
     ctx.lineWidth=.015;
     ctx.strokeStyle='#69eafe';
     ctx.stroke();
+  } else if (visitor !== 'wreck') {
+    drawSilhouette(ctx,event);
   } else {
-    ctx.rotate(t*.33);
+    ctx.rotate(event.roll+t*.33*event.spin);
     ctx.fillStyle='#161b32';
     ctx.fillRect(.1,-.04,1.15,.07);
     for(let i=0;i<5;i++) for(let j=0;j<3;j++) {
