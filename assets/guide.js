@@ -37,8 +37,10 @@ const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const sky = window.createSky?.(byId('motion'), reducedMotion);
 const syncAmbience = window.createAmbience?.(byId('ambient'), player);
+const universe = byId('scene-view') && window.createEclipse?.(byId('motion'));
 const dialogs = new MutationObserver(() => {
   sky?.refresh();
+  universe?.refresh();
   syncAmbience?.();
 });
 for (const dialog of document.querySelectorAll('dialog')) {
@@ -134,6 +136,8 @@ function applyTheme(preference = theme) {
   if (oldThemePicker) oldThemePicker.value = theme;
   for (const button of themeChoices) button.setAttribute('aria-pressed', String(button === choice));
   document.documentElement.dataset.theme = theme === 'system' ? (systemDark.matches ? 'dark' : 'light') : theme;
+  universe?.select(theme === 'eclipse');
+  syncAmbience?.();
   sky?.mount(document.documentElement.dataset.theme, content.querySelector('.cover'));
 }
 
@@ -1571,7 +1575,7 @@ byId('clear-filters').addEventListener('click', () => {
   refreshSearch();
 });
 document.addEventListener('keydown', event => {
-  if (document.querySelector('dialog[open]')) return;
+  if (document.querySelector('dialog[open]') || document.documentElement.classList.contains('immersive')) return;
   if (event.key === 'Escape' && document.querySelector('.file-actions[open]')) {
     const menu = document.querySelector('.file-actions[open]');
     menu.open = false;

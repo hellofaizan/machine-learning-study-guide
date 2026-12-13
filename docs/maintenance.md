@@ -13,11 +13,15 @@
 | `ml_learning_path.html` | Page shell, accessible controls, and icon symbols |
 | `assets/guide.js` | Navigation, filters, progress view, player, and study position |
 | `assets/completion-chart.js` | Date ranges, monthly aggregation, and the completion chart |
+| `assets/sky.js` | Live theme lifecycle, Canvas fallback, and synthesized sound |
+| `assets/eclipse.js` | Three.js scene, lensing shader and particle system |
 | `assets/guide.css` | Layout, typography, course meters, and responsive styles |
 | `download_courses.py` | Pinned public downloads, resumable cache, validated archive import, and offline coverage |
 | `setup_study_guide.py` | Isolated notebook environment and course setup |
 
 Plyr and the Adwaita Sans variable font are bundled with their licenses under `assets/plyr` and `assets/fonts`. The Markdown viewer uses the packages in `assets/markdown/package-lock.json`. From its folder, run `npm ci` and `npm run build` to regenerate the checked-in renderer. Browser dependencies are local.
+
+Eclipse loads Three.js only when selected. The files in `assets/three` come from the `three@0.180.0` npm package. To update, copy `build/three.core.min.js`, `build/three.module.min.js` and the package license together. Check both WebGL 2 rendering and the 2D fallback.
 
 The app serves allowlisted UI assets and registered course files. A registered Markdown file can also resolve related files within its course directory. The viewer sanitizes HTML before rendering it.
 

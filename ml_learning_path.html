@@ -45,6 +45,9 @@
     </span>
   </div>
   <div class="header-tools">
+    <button type="button" id="scene-view" class="toolbar-button" title="View full scene" aria-label="View full scene">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
+    </button>
     <button class="toolbar-button" id="search-toggle" type="button" aria-label="Search courses" title="Search courses (/)" aria-controls="global-search" aria-expanded="false">
       <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg><span>Search</span><kbd>/</kbd>
     </button>
@@ -57,6 +60,7 @@
         <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
         <fieldset>
           <legend>Live 3D</legend>
+          <button type="button" data-theme-choice="eclipse" aria-pressed="false">Eclipse</button>
           <button type="button" data-theme-choice="dawn" aria-pressed="false">Dawn</button>
           <button type="button" data-theme-choice="orbit" aria-pressed="false">Orbit</button>
         </fieldset>
@@ -73,6 +77,7 @@
         <div class="sensory">
           <label><input type="checkbox" id="motion"> Motion</label>
           <label><input type="checkbox" id="ambient"> Ambient sound</label>
+          <label class="volume">Volume <input type="range" id="volume" min="0" max="100" value="35"></label>
           <label><input type="checkbox" id="chimes" checked> Completion chimes</label>
         </div>
       </div>
@@ -113,6 +118,11 @@
   <main>
     <div id="content" tabindex="-1"><p>Loading courses…</p></div>
   </main>
+</div>
+<div class="scene-tools" hidden>
+  <button type="button" id="scene-sound" aria-pressed="false">Sound off</button>
+  <button type="button" id="scene-motion">Pause</button>
+  <button type="button" id="scene-back">Back to study</button>
 </div>
 <div id="celebration" class="celebration" role="status"></div>
 <div id="status" class="status" role="status"></div>

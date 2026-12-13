@@ -1,0 +1,200 @@
+// Three.js r180, vendored for offline use. Units on the image plane are shadow radii.
+import * as THREE from './three/three.module.min.js';
+
+const fragmentShader = `
+uniform float t;
+uniform vec2 resolution;
+uniform vec3 hole;
+uniform vec2 pan;
+uniform sampler2D grain;
+uniform sampler2D stars;
+float noise(vec2 uv) { return texture2D(grain, uv/256.).r; }
+float clouds(vec2 uv) {
+  float sum = 0.;
+  mat2 turn = mat2(1.67,1.21,-1.21,1.67);
+  float weight = .54;
+  for (int i=0; i<6; i++) {
+    sum += weight*noise(uv);
+    uv = turn*uv+18.7;
+    weight *= .51;
+  }
+  return sum;
+}
+vec3 space(vec2 uv) {
+  vec2 q = uv*4. + vec2(t*.007,0.);
+  float n = clouds(q);
+  float filaments = clouds(q*2.4 + 4.*n);
+  float fog = max(0.,n + .54*filaments - .56);
+  vec3 dust = mix(vec3(.2,.32,.64), vec3(.56,.22,.17), smoothstep(.51,.74,filaments));
+  vec3 sky = vec3(.007,.009,.025) + dust*fog*fog*1.9;
+  vec3 field = texture2D(stars, uv).rgb;
+  return sky + field*(.76+.27*sin(5.*t+78.*n));
+}
+// Map a differentially rotating, finely striated disk into its direct and lensed images.
+vec3 plasma(float d, float angle, float side) {
+  float radial = max(d,1.45);
+  float phase = angle*3. + 3.3*radial - t*3.6/pow(radial,1.3);
+  vec2 swirl = vec2(cos(phase),sin(phase));
+  float bands = noise(vec2(d*24.,.04*t));
+  float turbulence = clouds(swirl*1.7 + vec2(d*1.2,d*10.+bands*.3));
+  float threads = noise(vec2(d*105.+2.*turbulence, swirl.x + t*.13));
+  float density = (.24 + 1.6*bands*bands + .8*threads)*turbulence*turbulence*3.9;
+  float falloff = smoothstep(1.53,1.95,d)*exp(-.56*max(0.,d-2.));
+  float heat = density*falloff*(1.08-.39*side);
+  return vec3(1.45,.39,.092)*heat + vec3(.23,.46,.41)*heat*heat*.35;
+}
+void main() {
+  vec2 pixel = gl_FragCoord.xy;
+  vec2 delta = (pixel-hole.xy)/hole.z;
+  float tilt = -.205 + .032*sin(.14*t) + pan.y*.025;
+  vec2 p = mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*delta;
+  float r = max(.001,length(p));
+  vec2 dir = p/r;
+  float radius = r - 1./r;
+  vec2 uv = (pixel - delta*hole.z/max(r*r,.2))/resolution.y*.71;
+  uv += pan*.022 + vec2(t*.0017,0.);
+  vec3 col = space(uv);
+  float horizon = smoothstep(.975,1.,r);
+  col *= horizon;
+  float inclination = .145 + .021*sin(.32*t);
+  // Far side bends over the shadow. A thinner secondary image wraps underneath.
+  float h = max(0.,radius)*abs(dir.y)/(p.y>0. ? inclination : .059);
+  float farD = length(vec2(p.x,h));
+  if (r>1. && farD<13.) {
+    col += plasma(farD,atan(h,p.x),dir.x)*(p.y>0. ? .96 : .53);
+  }
+  float edge = abs(r-1.);
+  float flare = .84-.37*dir.x + .1*sin(t*.6);
+  col += vec3(1.,.46,.17)*flare*(.24*exp(-edge*6.) + .7*exp(-edge*42.) + 2.4*exp(-edge*190.));
+  float plane = p.y/inclination;
+  float nearD = length(vec2(p.x,plane));
+  if (p.y<0. && nearD<13.) col += plasma(nearD,atan(plane,p.x),p.x/max(nearD,.1));
+  col += vec3(.5,.128,.026)*exp(-abs(p.y)*2.5-.25*abs(p.x))*smoothstep(.75,1.4,r);
+  col += vec3(.36,.12,.04)*exp(-abs(p.y)*44.-abs(p.x)*.22)*smoothstep(1.,1.85,r);
+  // Fleeting blue-white meteors at different depths, with staggered passes.
+  for (int i=0; i<3; i++) {
+    float k = float(i);
+    float clock = t*(.12+.014*k)+.361*k;
+    float life = fract(clock);
+    float seed = fract(sin(floor(clock)*8.2+k*51.2)*914.1);
+    vec2 pos = pixel/resolution;
+    vec2 head = vec2(1.14-life*3.,.26+seed*.8-life*(.65+k*.33));
+    vec2 offset = pos-head;
+    float tail = offset.y-offset.x*(.65+k*.33)/3.;
+    float intensity = exp(-abs(tail)*620.-abs(offset.x)*24.)*smoothstep(-.004,0.,offset.x);
+    col += vec3(.54,.74,1.)*intensity*horizon;
+  }
+  col = 1.-exp(-col);
+  gl_FragColor = vec4(pow(col,vec3(.82)),1.);
+}`;
+
+function starField() {
+  const map = document.createElement('canvas');
+  map.width = map.height = 1536;
+  const ctx = map.getContext('2d');
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0,0,map.width,map.height);
+  for (let i = 0; i < 12500; i++) {
+    const x = Math.random()*map.width, y = Math.random()*map.height;
+    const size = .28 + Math.pow(Math.random(),8)*1.26;
+    ctx.fillStyle = ['#aacdff','#fff4df','#dae2ff'][i%3];
+    ctx.globalAlpha = .2+Math.random()*.74;
+    if (i < 105) {
+      ctx.shadowColor = i%2 ? '#86b7ff' : '#ffbc89';
+      ctx.shadowBlur = 7;
+      ctx.fillRect(x-4,y,9,.75);
+      ctx.fillRect(x,y-4,.75,9);
+    }
+    ctx.fillRect(x,y,size,size);
+    ctx.shadowBlur = 0;
+  }
+  const texture = new THREE.CanvasTexture(map);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+// A second pass scatters incandescent debris in inclined Keplerian orbits.
+function debris(uniforms) {
+  const geometry = new THREE.BufferGeometry();
+  const seeds = new Float32Array(3*1600);
+  for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
+  geometry.setAttribute('position', new THREE.BufferAttribute(seeds,3));
+  const material = new THREE.ShaderMaterial({
+    uniforms, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false,
+    vertexShader:`
+      uniform float t;
+      uniform vec2 resolution;
+      uniform vec3 hole;
+      uniform vec2 pan;
+      varying float glow;
+      void main(){
+        float a = 1.8 + position.x*7.;
+        float phase = position.y*6.283185 + t*1.13/pow(a,1.5);
+        float depth = sin(phase);
+        float slope = .145+.021*sin(.32*t);
+        float bank = .205-.032*sin(.14*t)-pan.y*.025;
+        vec2 p = vec2(cos(phase), depth*slope + .095*(position.z-.5)*sin(phase*3.))*a;
+        p = mat2(cos(bank),sin(bank),-sin(bank),cos(bank))*p;
+        glow = (1.-smoothstep(-.08,.08,depth)) * (.45+.4*sin(phase*8.+t)) * position.z;
+        gl_Position = vec4((hole.xy+p*hole.z)/resolution*2.-1.,0.,1.);
+        gl_PointSize = 1.+3.*position.z*position.z;
+      }`,
+    fragmentShader:`
+      varying float glow;
+      void main(){
+        float strength = 1.-smoothstep(0.,.5,length(gl_PointCoord-.5));
+        gl_FragColor = vec4(1.,.66,.31,strength*glow);
+      }`
+  });
+  const points = new THREE.Points(geometry,material);
+  points.frustumCulled = false;
+  return points;
+}
+
+export function eclipse(canvas) {
+  const renderer = new THREE.WebGLRenderer({canvas, alpha:false, powerPreference:'low-power'});
+  const scene = new THREE.Scene(), camera = new THREE.Camera();
+  const bytes = new Uint8Array(256*256);
+  for (let i=0; i<bytes.length; i++) bytes[i] = Math.random()*256;
+  const grain = new THREE.DataTexture(bytes,256,256,THREE.RedFormat);
+  grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+  grain.magFilter = grain.minFilter = THREE.LinearFilter;
+  grain.needsUpdate = true;
+  const uniforms = {
+    grain:{value:grain}, stars:{value:starField()}, t:{value:0},
+    hole:{value:new THREE.Vector3()}, resolution:{value:new THREE.Vector2()}, pan:{value:new THREE.Vector2()}
+  };
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
+    uniforms, fragmentShader, depthTest:false, depthWrite:false,
+    vertexShader:'void main(){gl_Position = vec4(position.xy,0.,1.);}'
+  }));
+  screen.frustumCulled = false;
+  const particles = debris(uniforms);
+  scene.add(screen, particles);
+  let scale = 1;
+  return {
+    draw(time, x, y, radius, panX, panY) {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      const ratio = Math.min(devicePixelRatio,1.4,Math.sqrt(1700000/(w*h))) * scale;
+      const width = Math.round(w*ratio), height = Math.round(h*ratio);
+      if (canvas.width !== width || canvas.height !== height) renderer.setSize(width,height,false);
+      uniforms.resolution.value.set(width,height);
+      uniforms.t.value = time;
+      uniforms.pan.value.set(panX,panY);
+      uniforms.hole.value.set(x*ratio,(h-y)*ratio,radius*ratio);
+      renderer.render(scene,camera);
+    },
+    reduce() { scale = Math.max(.5,scale*.83); },
+    dispose() {
+      for (const mesh of [screen,particles]) {
+        mesh.material.dispose();
+        mesh.geometry.dispose();
+      }
+      grain.dispose();
+      uniforms.stars.value.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    }
+  };
+}

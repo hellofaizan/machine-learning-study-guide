@@ -52,8 +52,14 @@ MLP opens in your browser. Keep the terminal open while studying and press **Ctr
 - **One place to come back to.** MLP remembers your lesson and local video position. Search across courses and filter by activity type or completion.
 - **Practice as you go.** Play downloaded lectures, open local notebooks in Jupyter, and check off lectures, labs, and quizzes.
 - **See your study history.** The progress view shows daily activity, totals, and course completion. Progress is saved locally.
-- **Six looks.** Try Dawn or Orbit for a live 3D landscape, or choose Alpine, Paperback, Terminal or Ultraviolet. System follows your device. The appearance menu also controls motion, ambient sound and completion chimes.
+- **Seven looks.** Try Dawn or Orbit for a live 3D landscape, or choose Alpine, Paperback, Terminal or Ultraviolet. System follows your device. The appearance menu also controls motion, ambient sound and completion chimes.
 - **Find your next activity.** The orange segment marks the activity Continue opens. Required activities come first, followed by unfinished optional ones.
+
+### Eclipse
+
+Choose **Eclipse** under **Live 3D** for a black hole behind the whole study desk. The expand button next to Search hides the interface. Press Escape or **Back to study** to return. Ambient sound is optional and pauses during lectures.
+
+![Eclipse showing a glowing accretion disk behind the lesson list](docs/screenshots/eclipse.png)
 
 | Dawn · live light theme | Orbit · live dark theme |
 | --- | --- |
