@@ -33,8 +33,6 @@ jobs:
           python-version: "3.12"
       - name: Set up the library and Python environment
         run: python setup_study_guide.py --skip-public --root "$env:RUNNER_TEMP/MLP course library"
-      - name: Test the installed notebook packages
-        run: '& ".\.venv\Scripts\python.exe" -c "import notebook, Box2D, nbdev, numpy, sklearn, tensorflow, torch; print(notebook.__version__, tensorflow.__version__, torch.__version__)"'
       - name: Download MIT labs and slides
         run: python download_courses.py --only mit --skip-videos --root "$env:RUNNER_TEMP/MLP course library"
       - name: Verify download tools and open a notebook
@@ -70,3 +68,5 @@ jobs:
               with urlopen(server.url_for(notebook), timeout=20) as response:
                   assert response.status == 200
           '@ | python -
+      - name: Test the installed notebook packages
+        run: '& ".\.venv\Scripts\python.exe" -c "import notebook, Box2D, numpy, sklearn, tensorflow, torch; from nbdev import nbdev_export; from nbdev.showdoc import show_doc; print(notebook.__version__, tensorflow.__version__, torch.__version__)"'
