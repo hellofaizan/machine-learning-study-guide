@@ -13,7 +13,7 @@ from threading import Lock
 from time import monotonic, sleep
 from urllib.parse import quote
 
-from guide_platform import WINDOWS, display_path, environment_python
+from guide_platform import WINDOWS, display_path, environment_python, linux_tool_directory
 
 
 NOTEBOOK_ENV = Path(__file__).resolve().with_name(".venv")
@@ -59,11 +59,14 @@ class NotebookServer:
         log = runtime / "jupyter.log"
         self.token = secrets.token_urlsafe(24)
         tool_dirs = [str(python.parent)]
+        cache = self.root / ".course-downloads"
         if WINDOWS:
-            tool_cache = self.root / ".course-downloads" / "tools"
+            tool_cache = cache / "tools"
             for executable in ("dot.exe", "ffmpeg.exe"):
                 if tool := next((path for path in tool_cache.rglob(executable) if path.is_file()), None):
                     tool_dirs.append(display_path(tool.parent))
+        elif sys.platform.startswith("linux") and (tools := linux_tool_directory(cache)).is_dir():
+            tool_dirs.append(str(tools))
         env = {**os.environ, "JUPYTER_RUNTIME_DIR": str(runtime), "JUPYTER_CONFIG_DIR": str(runtime),
                "JUPYTER_TOKEN": self.token, "JUPYTER_PREFER_ENV_PATH": "1",
                "PATH": os.pathsep.join([*tool_dirs, os.environ.get("PATH", os.defpath)])}

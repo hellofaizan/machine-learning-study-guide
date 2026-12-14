@@ -2,6 +2,7 @@
 import errno
 import os
 from pathlib import Path
+import platform
 import shlex
 
 
@@ -66,3 +67,7 @@ def environment_bin(environment):
 
 def environment_python(environment):
     return environment_bin(environment) / ("python.exe" if WINDOWS else "python")
+
+
+def linux_tool_directory(cache):
+    return cache / "tools" / platform.machine().lower()

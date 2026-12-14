@@ -4,19 +4,25 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from dataclasses import dataclass
+import gzip
 import hashlib
+from http.client import HTTPException
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 from tempfile import TemporaryDirectory
+from time import sleep
+from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 import zipfile
 
-from guide_platform import WINDOWS, display_path, library_path, lock_file
+from guide_platform import WINDOWS, display_path, library_path, linux_tool_directory, lock_file
 from guide_support import course_sources
 import ml_learning_path as guide
 
@@ -49,6 +55,33 @@ WINDOWS_DOWNLOAD_TOOLS = (
      "0924501672e796e05d3b6dd402d518e352ed28e9329dc668f40ce52357aa9f4b",
      {"dot": "Graphviz-16.1.2-win64/bin/dot.exe"}),
 )
+
+LINUX_DOWNLOAD_TOOLS = {
+    "x86_64": {
+        "aria2c": ("https://github.com/abcfy2/aria2-static-build/releases/download/1.37.0/aria2-x86_64-linux-musl_static.zip",
+                   "e0a09b12ef67f35f8a8e4fdddbec851d235b7c31da549d0578bff459032b499a"),
+        "deno": ("https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-unknown-linux-gnu.zip",
+                 "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909"),
+        "ffmpeg": ("https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz",
+                   "bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa"),
+        "ffprobe": ("https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-linux-x64.gz",
+                    "25d9b6ccb05e3d9de9e04e31e2506d8dd7f9f0418981965ac6df12e8d3afd067"),
+        "yt-dlp": ("https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux",
+                   "57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a"),
+    },
+    "aarch64": {
+        "aria2c": ("https://github.com/abcfy2/aria2-static-build/releases/download/1.37.0/aria2-aarch64-linux-musl_static.zip",
+                   "0c681a89a40e0f82d1f5137608e86257eb0af201459c002941ea098f2b8c26b6"),
+        "deno": ("https://github.com/denoland/deno/releases/download/v2.9.9/deno-aarch64-unknown-linux-gnu.zip",
+                 "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1"),
+        "ffmpeg": ("https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-arm64.gz",
+                   "754a678672298bc68156adff58aa7385a592c2b30b1d0ae8750c45c915c4bac0"),
+        "ffprobe": ("https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-linux-arm64.gz",
+                    "2ab6aba60ee84412dff9188720703376cb4e7aaf7e0b5e43aa8249f2acae5bf8"),
+        "yt-dlp": ("https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux_aarch64",
+                   "13bfe554bc33a4c476a57f95484ddc3003a67d57381002ce2193005b84cbb81a"),
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -91,17 +124,48 @@ def sha256(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def https_file(url, cache, digest=None):
-    if urlsplit(url).scheme != "https":
-        raise ValueError("Remote archives must use HTTPS.")
-    if not shutil.which("curl"):
-        raise OSError("curl is required for HTTPS downloads.")
-    complete = cache / hashlib.sha256(url.encode()).hexdigest()
-    if complete.is_file() and (not digest or sha256(complete) == digest):
-        return complete
-    partial = complete.with_suffix(".part")
+class HTTPSRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, message, headers, newurl):
+        if urlsplit(newurl).scheme != "https":
+            raise ValueError("Remote downloads must redirect to HTTPS.")
+        return super().redirect_request(request, fp, code, message, headers, newurl)
+
+
+def transfer_with_python(url, partial):
+    opener = build_opener(HTTPSRedirect())
+    for attempt in range(4):
+        offset = partial.stat().st_size if partial.is_file() else 0
+        headers = {"Range": f"bytes={offset}-"} if offset else {}
+        try:
+            with opener.open(Request(url, headers=headers), timeout=45) as response:
+                if response.status == 206:
+                    content_range = response.headers.get("Content-Range", "")
+                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", content_range)
+                    if not match or int(match[1]) != offset or int(match[2]) != int(match[3]) - 1:
+                        raise OSError("The server returned an unexpected byte range.")
+                    expected = int(match[3])
+                else:
+                    offset = 0
+                    length = response.headers.get("Content-Length")
+                    expected = int(length) if length is not None else None
+                with partial.open("ab" if offset else "wb") as output:
+                    shutil.copyfileobj(response, output, 1024 * 1024)
+                    if expected is not None and output.tell() != expected:
+                        raise OSError("The HTTPS response was incomplete.")
+            return
+        except (OSError, HTTPException) as error:
+            if isinstance(error, HTTPError):
+                error.close()
+                if error.code == 416 and offset:
+                    partial.unlink()
+            if attempt == 3:
+                raise OSError(f"HTTPS transfer failed. Retry to resume any partial data. {error}") from error
+            sleep(2 ** attempt)
+
+
+def transfer_with_curl(curl, url, partial):
     command = [
-        "curl", "--fail", "--location", "--silent", "--show-error", "--proto", "=https",
+        curl, "--fail", "--location", "--silent", "--show-error", "--proto", "=https",
         "--proto-redir", "=https", "--connect-timeout", "20", "--speed-limit", "1024",
         "--speed-time", "45", "--retry", "3", "--retry-all-errors", "--output", display_path(partial),
     ]
@@ -112,6 +176,19 @@ def https_file(url, cache, digest=None):
         result = subprocess.run([*command, "--", url], stderr=subprocess.DEVNULL)
     if result.returncode:
         raise OSError(f"Transfer failed (curl {result.returncode}). Retry to resume any partial data.")
+
+
+def https_file(url, cache, digest=None):
+    if urlsplit(url).scheme != "https":
+        raise ValueError("Remote archives must use HTTPS.")
+    complete = cache / hashlib.sha256(url.encode()).hexdigest()
+    if complete.is_file() and (not digest or sha256(complete) == digest):
+        return complete
+    partial = complete.with_suffix(".part")
+    if curl := shutil.which("curl"):
+        transfer_with_curl(curl, url, partial)
+    else:
+        transfer_with_python(url, partial)
     if digest and sha256(partial) != digest:
         partial.unlink()
         raise ValueError("SHA-256 mismatch. Check that the URL and digest refer to the same archive.")
@@ -150,6 +227,57 @@ def prepare_windows_tools(cache, programs, *, for_notebooks=False):
                 merge(stage, destination)
             archive.unlink()
         tools.update({name: display_path(destination / relative) for name, relative in executables.items()})
+    return tools
+
+
+def install_linux_tool(cache, directory, name, url, digest):
+    executable = directory / name
+    stamp = directory / f"{name}.sha256"
+    digest_bytes = digest.encode()
+    if present(executable) and os.access(executable, os.X_OK) and stamp.is_file() and stamp.read_bytes() == digest_bytes:
+        return str(executable)
+    print(f"Setting up {name} for Linux…", flush=True)
+    archive = https_file(url, cache, digest)
+    directory.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=directory) as scratch:
+        staged = Path(scratch) / name
+        if url.endswith(".zip"):
+            with zipfile.ZipFile(archive) as package, package.open(name) as incoming, staged.open("wb") as outgoing:
+                shutil.copyfileobj(incoming, outgoing)
+        elif url.endswith(".gz"):
+            with gzip.open(archive, "rb") as incoming, staged.open("wb") as outgoing:
+                shutil.copyfileobj(incoming, outgoing)
+        else:
+            shutil.copyfile(archive, staged)
+        staged.chmod(0o755)
+        staged.replace(executable)
+        staged.write_bytes(digest_bytes)
+        staged.replace(stamp)
+    archive.unlink()
+    return str(executable)
+
+
+def prepare_linux_tools(cache, *, streaming, torrent):
+    if not sys.platform.startswith("linux"):
+        return {}
+    directory = linux_tool_directory(cache)
+    available = LINUX_DOWNLOAD_TOOLS.get(directory.name, {})
+    tools = {}
+    wanted = set()
+    if torrent:
+        if aria := shutil.which("aria2c"):
+            tools["aria2c"] = aria
+        else:
+            wanted.add("aria2c")
+    if streaming:
+        wanted.update(("deno", "yt-dlp"))
+        ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+        if ffmpeg and ffprobe and Path(ffmpeg).parent == Path(ffprobe).parent:
+            tools.update(ffmpeg=ffmpeg, ffprobe=ffprobe)
+        else:
+            wanted.update(("ffmpeg", "ffprobe"))
+    for name in sorted(wanted & available.keys()):
+        tools[name] = install_linux_tool(cache, directory, name, *available[name])
     return tools
 
 
@@ -364,12 +492,16 @@ def video_jobs(root, manifest, programs):
                 yield folder / f"{prefix} - {title}.mp4", [f"https://www.youtube.com/watch?v={video_id}"]
 
 
+def direct_video(url):
+    source = urlsplit(url)
+    return source.hostname == "video.deeplearning.ai" and source.path.endswith(".mp4")
+
+
 def install_video(path, sources, root, cache, tools):
     failures = []
     stream_sources = []
     for url in sources:
-        source = urlsplit(url)
-        if source.hostname != "video.deeplearning.ai" or not source.path.endswith(".mp4"):
+        if not direct_video(url):
             stream_sources.append(url)
             continue
         try:
@@ -398,7 +530,7 @@ def install_video(path, sources, root, cache, tools):
                "--no-progress", "--socket-timeout", "20", "--retries", "2",
                "--fragment-retries", "2", "--concurrent-fragments", "4",
                "--abort-on-unavailable-fragments", "--merge-output-format", "mp4"]
-    if deno := tools.get("deno"):
+    if deno := tools.get("deno") or shutil.which("deno"):
         command += ["--js-runtimes", f"deno:{deno}"]
     elif shutil.which("node"):
         command += ["--js-runtimes", "node", "--remote-components", "ejs:github"]
@@ -676,7 +808,7 @@ def download(args, parser, *, for_notebooks=False):
                 failed = True
         create_course_folders(root, dict.fromkeys([*programs, *sources]))
         video_programs = () if args.skip_public or args.skip_videos else programs
-        tools = prepare_windows_tools(cache, video_programs, for_notebooks=for_notebooks)
+        tools = prepare_windows_tools(cache, video_programs, for_notebooks=for_notebooks) if WINDOWS else {}
         if not args.skip_public:
             manifest = course_sources()
             selected = [root / PROGRAMS[key] for key in programs]
@@ -690,10 +822,16 @@ def download(args, parser, *, for_notebooks=False):
                 extras.extend([("Deep Learning lab data", install_dl_data, (root, cache, manifest)),
                                ("Deep Learning slides", copy_dl_slides, (root,))])
             if not args.skip_videos:
+                videos = list(video_jobs(root, manifest, programs))
+                if not WINDOWS:
+                    tools = prepare_linux_tools(
+                        cache, streaming=any(not direct_video(url) for _, urls in videos for url in urls),
+                        torrent="dl" in programs,
+                    )
                 if "dl" in programs:
                     extras.append(("Deep Learning lectures", install_dl_lectures, (root, cache, manifest, tools)))
                 extras.extend((path.name, install_video, (path, urls, root, cache, tools))
-                              for path, urls in video_jobs(root, manifest, programs))
+                              for path, urls in videos)
             failed |= run_downloads(extras)
     ready = verify(root, programs)
     if failed:

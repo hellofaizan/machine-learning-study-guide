@@ -11,7 +11,9 @@ Windows setup uses the built-in `curl.exe` and puts its own copies of aria2, FFm
 
 ### Linux download tools
 
-Use Python with its `venv` support. Install `curl`, `aria2c` (package `aria2`), a current `yt-dlp`, FFmpeg, and Node.js 22 or newer or [Deno](https://docs.deno.com/runtime/getting_started/installation/). The downloader uses Deno when it is available or enables Node for yt-dlp. Install `graphviz` if you want to render diagrams inside the fast.ai labs.
+Use Python with its `venv` support. On mainstream 64-bit x86 and ARM distributions, MLP caches the video download tools under `.course-downloads/tools`. It reuses aria2 and a matching FFmpeg and FFprobe pair when available, and downloads pinned copies when needed. It fetches yt-dlp and Deno for streaming lectures. HTTPS downloads use Python when curl is unavailable.
+
+On other Linux architectures, install `aria2c` for the Deep Learning videos, or install FFmpeg, yt-dlp, and Deno for streaming lectures. Graphviz is optional for fast.ai lab diagrams.
 
 | Key | Program | Offline material |
 | --- | --- | --- |

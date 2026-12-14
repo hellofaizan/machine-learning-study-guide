@@ -1,15 +1,17 @@
 from contextlib import redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
+import hashlib
 from pathlib import Path
 import shutil
 import stat
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 import zipfile
 
 from download_courses import (
-    WINDOWS, archive_path, archives_in, course_parser, download, guide, import_archive, merge, sha256,
-    unpack, video_jobs,
+    WINDOWS, archive_path, archives_in, course_parser, download, guide, https_file, import_archive, merge,
+    sha256, unpack, video_jobs,
 )
 from guide_platform import library_path
 from guide_support import course_sources
@@ -112,6 +114,24 @@ class ImportTests(unittest.TestCase):
 
 
 class DownloadSourcesTests(unittest.TestCase):
+    def test_https_fallback_resumes_without_curl(self):
+        cache = Path(self.enterContext(TemporaryDirectory()))
+        url = "https://example.com/archive.zip"
+        destination = cache / hashlib.sha256(url.encode()).hexdigest()
+        partial = destination.with_suffix(".part")
+        partial.write_bytes(b"first ")
+        response = BytesIO(b"second")
+        response.status = 206
+        response.headers = {"Content-Range": "bytes 6-11/12", "Content-Length": "6"}
+        opener = Mock()
+        opener.open.return_value = response
+        with patch("download_courses.shutil.which", return_value=None), \
+                patch("download_courses.build_opener", return_value=opener):
+            result = https_file(url, cache, hashlib.sha256(b"first second").hexdigest())
+        self.assertEqual(result, destination)
+        self.assertEqual(result.read_bytes(), b"first second")
+        self.assertEqual(opener.open.call_args.args[0].get_header("Range"), "bytes=6-")
+
     def test_setup_with_no_course_downloads_creates_folder_layout(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         parser = course_parser()
