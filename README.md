@@ -8,43 +8,47 @@
   Pick up where you left off. Study ML with a course map, a lecture player, Jupyter labs, and progress that lives on your computer.
 </p>
 
-## Download MLP
+## Setup
 
-MLP runs natively on **Windows 10/11 (64-bit x86)** and Linux. Install Python 3.12 first. On Windows, use the 64-bit installer and leave the Python launcher enabled. [Get Python 3.12](https://www.python.org/downloads/release/python-31210/)
+Full setup installs Jupyter and downloads the course library. Allow about **35 GB** of free space. Run setup again to resume an interrupted download.
 
-- **ZIP** · [Download MLP](https://github.com/sickboydroid/mlp-study/archive/refs/heads/main.zip) and extract it. Open a terminal in the extracted folder next to `setup_study_guide.py`.
-- **Git** · Clone the repository, then open its folder.
+### Windows
 
-```sh
-git clone https://github.com/sickboydroid/mlp-study.git
-cd mlp-study
-```
-
-## Quick start
-
-The setup command creates the course folders, installs Jupyter and the course Python packages in `.venv`, and downloads all four course libraries. Leave about **35 GB** free for the full setup. You can rerun it after an interruption.
-
-**Windows PowerShell**
+On Windows 10 or 11, install Git and [Python 3.12 (64-bit x86)](https://www.python.org/downloads/release/python-31210/) with the Python launcher enabled. Open PowerShell and run the following.
 
 ```powershell
+git clone https://github.com/sickboydroid/mlp-study.git
+cd mlp-study
 py -3.12 setup_study_guide.py
 py -3.12 ml_learning_path.py
 ```
 
-Setup downloads its own FFmpeg, yt-dlp, Deno, aria2, and Graphviz on Windows. It also installs the Microsoft C++ runtime if TensorFlow needs it. Windows may ask for administrator approval for that runtime.
+### Linux
 
-**Linux**
-
-Install the [Linux download tools](docs/downloads.md#linux-download-tools), then run:
+Install Git, Python 3.12 with `venv` support, and the [Linux download tools](docs/downloads.md#linux-download-tools). Open a terminal and run the following.
 
 ```sh
+git clone https://github.com/sickboydroid/mlp-study.git
+cd mlp-study
 python3 setup_study_guide.py
 python3 ml_learning_path.py
 ```
 
-MLP opens in your browser. Keep the terminal open while studying and press **Ctrl+C** to stop it. To browse first, run just the second command. If you already have course files, use `--skip-public` on setup to install Jupyter without downloading them again. See the [download guide](docs/downloads.md) to choose courses, skip videos, or use an existing archive.
+After setup, run the last command from the `mlp-study` folder whenever you want to open MLP in your browser. Keep the terminal open while studying. Press **Ctrl+C** to stop MLP.
 
-![MLP in Alpine, showing the course sidebar, weekly lessons, labs, and completion checkboxes](docs/screenshots/course-map.png)
+To browse before downloading the courses, skip the setup command. For an existing library or a smaller download, see the [download guide](docs/downloads.md).
+
+## Screenshots
+
+| Advanced Learning Algorithms | Study desk in Eclipse |
+| --- | --- |
+| ![Week 1 of Advanced Learning Algorithms open in the course map](docs/screenshots/course-map.png) | ![Eclipse theme with a black hole behind the study desk](docs/screenshots/eclipse.png) |
+| **MIT 6.S191 lecture** | **Andrew Ng lecture** |
+| ![MIT 6.S191 lecture in MLP’s built-in video player](docs/screenshots/video-player.png) | ![Andrew Ng’s Decision Boundary lecture in MLP’s built-in player](docs/screenshots/andrew-ng-video.png) |
+| **Jupyter Notebook** | **Andrew Ng quiz** |
+| ![Machine Learning Specialization Decision Boundary lab in Jupyter Notebook](docs/screenshots/jupyter-notebook.png) | ![Classification with Logistic Regression quiz open in the study guide](docs/screenshots/andrew-ng-quiz.png) |
+
+Screenshots use sample progress. [See course search](docs/screenshots/search.png).
 
 ## What’s inside
 
@@ -63,18 +67,10 @@ Major encounters are separated by 2½–5 minutes of animation. Between them, 13
 
 In scene view, choose **Start event** to summon a flyby, a giant void jellyfish, a stellar disruption or a black hole merger. Starting an event resumes animation. The trajectories and sounds are cinematic interpretations.
 
-![Eclipse showing a glowing accretion disk behind the lesson list](docs/screenshots/eclipse.png)
-
 | Void jellyfish | Shuttle wreckage |
 | --- | --- |
 | ![A colossal luminous jellyfish crossing the disk](docs/screenshots/leviathan.jpg) | ![A tumbling engine with a broken solar wing](docs/screenshots/wreck.jpg) |
 | **Tidal disruption** | **Black hole merger** |
 | ![A star stretching into a stream of plasma](docs/screenshots/disruption.jpg) | ![Two black holes spiraling together](docs/screenshots/merger.jpg) |
-| **Offline lecture player** | **Progress in Ultraviolet** |
-| ![MIT 6.S191 lecture in MLP’s built-in video player](docs/screenshots/video-player.png) | ![Study dashboard with daily completion counts and course totals](docs/screenshots/progress-dark.png) |
-| **Jupyter Notebook** | **Light and dark themes** |
-| ![An MIT lab opened from MLP in Jupyter Notebook](docs/screenshots/jupyter-notebook.png) | ![Appearance menu with live and static themes, motion and sound controls](docs/screenshots/appearance.png) |
-
-Screenshots use sample progress. [See course search](docs/screenshots/search.png).
 
 [Report an issue](https://github.com/sickboydroid/mlp-study/issues) · [Developer notes](docs/maintenance.md)
