@@ -45,9 +45,11 @@ class NotebookServer:
 
     def start(self):
         python = environment_python(NOTEBOOK_ENV)
+        launcher = "py -3.12" if WINDOWS else "python3"
+        setup_hint = f"Run {launcher} setup_study_guide.py --skip-public from the project folder."
         if not python.is_file():
             if importlib.util.find_spec("notebook") is None:
-                raise OSError("Jupyter Notebook is unavailable. Run python3 setup_study_guide.py --skip-public.")
+                raise OSError(f"Jupyter Notebook is unavailable. {setup_hint}")
             python = Path(sys.executable)
         if self.runtime is not None:
             self.stop_process()
@@ -91,13 +93,13 @@ class NotebookServer:
                 sleep(0.1)
         except OSError as error:
             self.stop_process()
-            raise OSError("Could not launch Jupyter Notebook. Rerun setup_study_guide.py.") from error
+            raise OSError(f"Could not launch Jupyter Notebook. {setup_hint}") from error
         token = self.token
         self.stop_process()
         detail = ""
         with suppress(OSError):
             detail = "\n".join(log.read_text(encoding="utf-8", errors="replace").replace(token, "[token]").splitlines()[-6:])
-        message = "Jupyter Notebook did not start. Rerun setup_study_guide.py if packages are missing."
+        message = f"Jupyter Notebook did not start. {setup_hint}"
         raise OSError(f"{message}\n{detail}" if detail else message)
 
     def stop_process(self):
